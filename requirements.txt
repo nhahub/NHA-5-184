@@ -11,4 +11,9 @@ scipy==1.16.3
 pandas==2.3.3
 matplotlib==3.10.0
 pillow==13.0.0
-# later phases (pin when added): mlflow, streamlit; fastapi==0.141.1, uvicorn==0.54.0 match the Kaggle image
+# FastAPI backend (API.py, from upstream nhahub/NHA-5-184). Upstream also pinned tensorflow==2.22.0rc1, numpy==2.5.5, opencv-python==5.1.0.95;
+# the pins above are kept because the frozen v2 model was verified with them.
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.34
+# later phases (pin when added): mlflow
