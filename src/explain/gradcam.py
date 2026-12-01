@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from explain.lesion_overlap import retina_mask
+from .lesion_overlap import retina_mask
 
 LAST_CONV = "top_activation"
 
