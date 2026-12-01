@@ -1,6 +1,19 @@
-tensorflow==2.22.0rc1
+# Model/training runtime = the Kaggle image used for v2 (pip freeze from rg-recon, 2026-11-19, Python 3.13).
+# v1 models were trained under TF 2.20 and were re-scored under 2.21.0 with identical numbers (rg-v1-repro).
+# Use this for Kaggle/Colab/Azure (Docker). The laptop uses requirements-local.txt (no TensorFlow).
+tensorflow==2.21.0
+keras==3.13.2
+h5py==3.14.0
+numpy==2.1.3
+opencv-python-headless==4.14.0.94
+scikit-learn==1.6.1
+scipy==1.16.3
+pandas==2.3.3
+matplotlib==3.10.0
+pillow==13.0.0
+# FastAPI backend (API.py, from upstream nhahub/NHA-5-184). Upstream also pinned tensorflow==2.22.0rc1, numpy==2.5.5, opencv-python==5.1.0.95;
+# the pins above are kept because the frozen v2 model was verified with them.
 fastapi==0.165.0
 uvicorn==0.54.0
 python-multipart==0.0.34
-opencv-python==5.1.0.95
-numpy==2.5.5
+# later phases (pin when added): mlflow
