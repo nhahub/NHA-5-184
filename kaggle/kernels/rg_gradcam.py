@@ -40,7 +40,7 @@ def bootstrap_code():
         z = glob.glob(f"{INPUT}/**/src.zip", recursive=True)[0]
         zipfile.ZipFile(z).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     return open(v[0]).read().strip() if v else "unknown"
 
@@ -48,8 +48,8 @@ def bootstrap_code():
 CODE_VERSION = bootstrap_code()
 import retinograde_inference as R  # noqa: E402
 from data import aptos_v2 as D  # noqa: E402
-from explain import gradcam as G  # noqa: E402
-from explain import lesion_overlap as L  # noqa: E402
+import gradcam as G  # noqa: E402
+import lesion_overlap as L  # noqa: E402
 
 T0 = time.time()
 TARGETS = ("pred", "referable")

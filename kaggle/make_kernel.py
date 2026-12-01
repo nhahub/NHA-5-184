@@ -2,7 +2,7 @@
 Kaggle job helper (local, no compute). Everything heavy runs on Kaggle; this only writes folders
 and wraps the official `kaggle` CLI.
 
-  python kaggle/make_kernel.py code                       # stage src/ -> kaggle/_build/code (private dataset)
+  python kaggle/make_kernel.py code                       # stage the code folders -> kaggle/_build/code (private dataset)
   python kaggle/make_kernel.py build rg-recon             # write kaggle/_build/kernels/rg-recon/
   python kaggle/make_kernel.py build rg-train --suffix b-s42 --config '{"candidate":"B","folds":[0,1,2,3,4]}'
   python kaggle/make_kernel.py push rg-recon              # kaggle kernels push (asks y/N first)
@@ -29,6 +29,7 @@ PRIVATE_FIGS = os.path.join(ROOT, "docs", "figures_private")      # gitignored: 
 
 USER = "omarashour206"
 CODE_DS = f"{USER}/retinograde-code"
+CODE_PARTS = ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")
 APTOS = "aptos2019-blindness-detection"
 APTOS_PRE = f"{USER}/aptos2019-preprocessed-dataset"
 V1_MODELS = f"{USER}/aptos-stage1-models"          # best_binary_dr_model.keras (=stage1_v1) + best_severity_model.keras
@@ -123,10 +124,12 @@ def _tree_hash(folder: str) -> str:
 def stage_code() -> str:
     out = os.path.join(BUILD, "code")
     shutil.rmtree(out, ignore_errors=True)
-    shutil.copytree(os.path.join(ROOT, "src"), os.path.join(out, "src"),
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # the archive keeps the name "src" (the Kaggle jobs look for src.zip); inside it, one folder per part
+    for part in CODE_PARTS:
+        shutil.copytree(os.path.join(ROOT, part), os.path.join(out, "src", part),
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     sha = _git("rev-parse", "--short", "HEAD") or "nogit"
-    dirty = "-dirty" if _git("status", "--porcelain", "--", "src") else ""
+    dirty = "-dirty" if _git("status", "--porcelain", "--", *CODE_PARTS) else ""
     version = f"{sha}{dirty} tree:{_tree_hash(os.path.join(out, 'src'))}"
     with open(os.path.join(out, "CODE_VERSION.txt"), "w") as f:
         f.write(version + "\n")
@@ -184,7 +187,7 @@ def main(argv=None):
     ap.add_argument("action", choices=["code", "build", "push", "status", "pull"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--suffix")
-    ap.add_argument("--config", help="JSON overrides for rg-train (src/training/train.py DEFAULTS)")
+    ap.add_argument("--config", help="JSON overrides for rg-train (DR_Classification/training/train.py DEFAULTS)")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--timeout", type=int, help="push: hard runtime cap in seconds (budget guard)")
     ap.add_argument("--gallery", action="store_true", help="pull: also fetch gallery/*.png into docs/figures_private/")

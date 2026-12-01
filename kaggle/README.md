@@ -9,7 +9,7 @@
 
 ## The loop
 ```bash
-# 1. ship the current src/ to Kaggle as the private dataset omarashour206/retinograde-code
+# 1. ship the current code folders to Kaggle as the private dataset omarashour206/retinograde-code
 python kaggle/make_kernel.py code
 cd kaggle/_build/code && kaggle datasets create -p . -r zip               # first time only (run from the folder: Windows CLI path bug)
 cd kaggle/_build/code && kaggle datasets version -p . -r zip -m "<msg>"   # every later code change
@@ -23,7 +23,7 @@ python kaggle/make_kernel.py status rg-recon
 python kaggle/make_kernel.py pull   rg-recon
 
 # 4. regenerate the results table in docs/experiments.md
-python src/evaluation/report.py --runs kaggle/runs
+python DR_Classification/evaluation/report.py --runs kaggle/runs
 ```
 
 ## Kernels
@@ -35,12 +35,12 @@ python src/evaluation/report.py --runs kaggle/runs
 | `rg-data-v2` | CPU | ~0.5 h | code, APTOS, IDRiD, **rg-recon output** | `aptos_v2_u8.npy` + meta, `idrid_u8.npy` + meta, `data_v2_summary.json` |
 | `rg-train-<suffix>` | GPU T4 | ~0.1 (QUICK_TEST) to ~2 GPU-h (5 folds) | code, **rg-data-v2 output** | `runs/<run_id>/run.json`, `oof_preds.npz`, `*.keras` |
 
-Training configs are JSON overrides of `DEFAULTS` in `src/training/train.py` (the final recipe), for example:
+Training configs are JSON overrides of `DEFAULTS` in `DR_Classification/training/train.py` (the final recipe), for example:
 ```bash
 python kaggle/make_kernel.py build rg-train --suffix qt  --config '{"folds":[0],"quick_test":true}'
 python kaggle/make_kernel.py build rg-train --suffix mix-b-s42 --config '{"folds":[0,1,2,3,4],"seed":42}'
 ```
-The other designs (candidates A and C, TTA, learning curve) need `archive/experiments/train_harness.py`.
+The other designs (candidates A and C, TTA, learning curve) need `experiments/train_harness.py`.
 Order: `rg-recon` → (`rg-v1-repro` in parallel) → `rg-data-v2` → `rg-train-qt` smoke test → real runs.
 
 ## Colab fallback (only if the weekly Kaggle GPU quota runs out)
@@ -50,4 +50,4 @@ from google.colab import files; files.upload()   # pick kaggle.json
 !mkdir -p ~/.kaggle && mv kaggle.json ~/.kaggle/ && chmod 600 ~/.kaggle/kaggle.json
 !pip -q install kaggle && kaggle datasets download -d omarashour206/retinograde-code --unzip -p /content/code
 ```
-Then run the same `src/training/train.py` with `data_dir=` pointing at the downloaded v2 arrays (kernel output of `rg-data-v2`, via `kaggle kernels output omarashour206/rg-data-v2`).
+Then run the same `DR_Classification/training/train.py` with `data_dir=` pointing at the downloaded v2 arrays (kernel output of `rg-data-v2`, via `kaggle kernels output omarashour206/rg-data-v2`).

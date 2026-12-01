@@ -44,7 +44,7 @@ def bootstrap_code():
             raise RuntimeError("retinograde-code dataset not attached")
         zipfile.ZipFile(zips[0]).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     R["code_version"] = open(v[0]).read().strip() if v else "unknown"
     return root

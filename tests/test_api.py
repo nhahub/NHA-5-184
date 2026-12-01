@@ -1,4 +1,4 @@
-"""FastAPI backend tests (API.py) with the real models, through FastAPI's TestClient (no server needed).
+"""FastAPI backend tests (Backend_API/API.py) with the real models, through FastAPI's TestClient (no server needed).
 Need FastAPI + httpx + TensorFlow + the v2 model file (the `.venv-tf` environment); skipped otherwise.
 No real photos: synthetic fundus-like images and garbage bytes."""
 import base64
@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_inference_v2 import fundus  # noqa: E402
 
@@ -20,7 +19,7 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import retinograde_inference as R  # noqa: E402
-from quality import quality as Q  # noqa: E402
+import quality as Q  # noqa: E402
 
 MODEL = os.environ.get(R.MODEL_ENV) or os.path.join(ROOT, R.DEFAULT_MODEL_PATH)
 GATE = os.environ.get(Q.MODEL_ENV) or os.path.join(ROOT, Q.DEFAULT_MODEL_PATH)

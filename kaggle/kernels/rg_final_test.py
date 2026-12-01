@@ -10,7 +10,7 @@ Test sets:
 
 All images go through the frozen preprocess_rgb contract at CONFIG["img"].
 Every model listed in CONFIG["models"] (file <run_id>_model.keras from the attached kernels) scores
-every test image; ensembles / thresholds are applied locally (src/evaluation/final_test.py).
+every test image; ensembles / thresholds are applied locally (DR_Classification/evaluation/final_test.py).
 Output: final_test_preds.npz, final_test_summary.json (small; labels + probabilities only).
 """
 import glob
@@ -40,7 +40,7 @@ def bootstrap_code():
         z = glob.glob(f"{INPUT}/**/src.zip", recursive=True)[0]
         zipfile.ZipFile(z).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     return open(v[0]).read().strip() if v else "unknown"
 

@@ -17,7 +17,7 @@ Commit IDs quoted here refer to the development history (tag `v2-dev-history` in
 ### Phase 1 — set-up and data audit
 | Step | What and why | Result |
 |---|---|---|
-| Tooling | `kaggle/make_kernel.py` builds and pushes **private** Kaggle jobs from the repo. `src/evaluation/` holds the metrics (QWK, sensitivity/specificity, AUC, bootstrap CIs) and the automatic results table. | Every run is reproducible from a commit. |
+| Tooling | `kaggle/make_kernel.py` builds and pushes **private** Kaggle jobs from the repo. `DR_Classification/evaluation/` holds the metrics (QWK, sensitivity/specificity, AUC, bootstrap CIs) and the automatic results table. | Every run is reproducible from a commit. |
 | v1 reproduction (`rg-v1-repro`) | Re-scored v1 under the current TensorFlow version. | QWK 0.840: matches the earlier result. |
 | Data audit (`rg-recon`) | Checked how the v1 arrays were made. | Found: (1) training images were preprocessed slightly differently from what the app uses; (2) 1,560 rotated copies of grade 3–4 images in training; (3) **137 groups of near-duplicate images, 37 with conflicting labels**; (4) **50 training images were near-copies of validation images**, so v1's validation score was inflated. |
 | Data v2 (`rg-data-v2`) | Rebuilt all images with the exact app preprocessing (stored losslessly as uint8). Test = the 733 old validation images, untouched until the end. 50 leaking images dropped. 5-fold cross-validation with duplicates kept in the same fold. IDRiD prepared as an external test. | Train pool 2,879 · test 733 · IDRiD 516. |
@@ -87,15 +87,15 @@ Commit IDs quoted here refer to the development history (tag `v2-dev-history` in
 
 ## 4. What changed in the repository
 
-**Team files not modified** by the v2 work: `src/retinograde_inference.py` and the v1 scripts `stage1_binary_train.py`, `stage2_severity_cascade.py`, `eyepacs_pretrain_stage2.py`, `eyepacs_prepare.py` (since 2026-11-22 these four are in `archive/v1/scripts/`, together with the v1 model file; the team notebooks are in `notebooks/exploration/`).
+**Team files not modified** by the v2 work: `DR_Classification/retinograde_inference.py` and the v1 scripts `stage1_binary_train.py`, `stage2_severity_cascade.py`, `eyepacs_pretrain_stage2.py`, `eyepacs_prepare.py` (since 2026-11-22 these four are in `archive/v1/scripts/`, together with the v1 model file; the team notebooks are in `Notebooks/exploration/`).
 
 **New or extended:**
-- `src/training/train.py` (the final recipe: 5-class model, folds, 384px, mixed APTOS+EyePACS, full-pool mode). The generic trainer used for all experiments (candidates A/B/C) and `predict.py` (re-scoring, TTA) are in `archive/experiments/`.
-- `src/data/aptos_v2.py` (v2 data, augmentation, `StackedArrays`, `RG_DATA_ROOTS`) and `src/model_io.py` (safe model loading).
-- `src/evaluation/`: metrics, report, and one script per experiment, each runnable on CPU from the saved predictions.
-- `src/explain/gradcam.py`: Grad-CAM for model B (written; not yet run on the final model).
+- `DR_Classification/training/train.py` (the final recipe: 5-class model, folds, 384px, mixed APTOS+EyePACS, full-pool mode). The generic trainer used for all experiments (candidates A/B/C) and `predict.py` (re-scoring, TTA) are in `experiments/`.
+- `DR_Classification/data/aptos_v2.py` (v2 data, augmentation, `StackedArrays`, `RG_DATA_ROOTS`) and `DR_Classification/model_io.py` (safe model loading).
+- `DR_Classification/evaluation/`: metrics, report, and one script per experiment, each runnable on CPU from the saved predictions.
+- `Explainability/gradcam.py`: Grad-CAM for model B (written; not yet run on the final model).
 - `kaggle/`: job helper and 11 private Kaggle job scripts (data build, training, scoring, test).
-- `notebooks/colab_final_model.ipynb`: how the final model was trained on Colab.
+- `Notebooks/colab_final_model.ipynb`: how the final model was trained on Colab.
 - `docs/`: `experiments.md` (every run and decision), `test_results.md`, `frozen_config.json`, this report.
 - `tests/`: 30 local tests (`pytest`), all passing.
 
@@ -104,7 +104,7 @@ Commit IDs quoted here refer to the development history (tag `v2-dev-history` in
 ## 5. Problems met and how they were handled
 | Problem | Handling |
 |---|---|
-| A "faster float32" model copy gave wrong predictions on real images | Caught by comparing against stored predictions before any result used it. Dropped; models load as saved (rule recorded in `src/model_io.py`). |
+| A "faster float32" model copy gave wrong predictions on real images | Caught by comparing against stored predictions before any result used it. Dropped; models load as saved (rule recorded in `DR_Classification/model_io.py`). |
 | Kaggle GPU queue stuck for ~5 h | Final model trained on Colab with pinned versions; test run on Kaggle CPU. |
 | Kaggle token expired mid-run | User generated a new token; nothing was lost. |
 | Duplicate groups with conflicting labels | Kept within one fold; listed for team label review. |
@@ -113,9 +113,9 @@ Commit IDs quoted here refer to the development history (tag `v2-dev-history` in
 About 20 GPU-hours on Kaggle (free weekly quota) plus 41 minutes on Colab. Local machine: editing, tests and analysis only.
 
 ## 7. Next steps (not started; need a go-ahead)
-1. Switch `src/retinograde_inference.py` to the v2 model at 384px, keeping the same output keys for the app and API.
+1. Switch `DR_Classification/retinograde_inference.py` to the v2 model at 384px, keeping the same output keys for the app and API.
 2. Run Grad-CAM on the final model and validate it against the IDRiD lesion masks.
 3. Image-quality gate (EyeQ), confidence calibration, Streamlit app, API, MLflow, Azure deployment, documentation.
 
 ---
-*AI assistance: the experiment design, the code in `src/evaluation`, `src/training/train.py` and `kaggle/`, and this report were produced with the help of an AI coding assistant, under the team's direction and approval at each step. All results come from runs logged in `docs/experiments.md`.*
+*AI assistance: the experiment design, the code in `DR_Classification/evaluation`, `experiments/`, `DR_Classification/training/train.py` and `kaggle/`, and this report were produced with the help of an AI coding assistant, under the team's direction and approval at each step. All results come from runs logged in `docs/experiments.md`.*

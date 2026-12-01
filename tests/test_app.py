@@ -1,5 +1,5 @@
 """Streamlit app smoke tests. Need Streamlit + FastAPI + TensorFlow + the v2 model file (the `.venv-tf` environment);
-skipped otherwise. The page's calls to the API are sent to the real API (API.py) inside the test process, so no
+skipped otherwise. The page's calls to the API are sent to the real API (Backend_API/API.py) inside the test process, so no
 server has to run. No real photos: synthetic fundus-like images and garbage bytes."""
 import os
 import sys
@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 from test_inference_v2 import fundus  # noqa: E402
 
@@ -25,7 +24,7 @@ import retinograde_inference as R  # noqa: E402
 
 MODEL = os.environ.get(R.MODEL_ENV) or os.path.join(ROOT, R.DEFAULT_MODEL_PATH)
 pytestmark = pytest.mark.skipif(not os.path.isfile(MODEL), reason="real v2 model file not available")
-APP = os.path.join(ROOT, "app", "streamlit_app.py")
+APP = os.path.join(ROOT, "Streamlit_App", "streamlit_app.py")
 
 
 @pytest.fixture(autouse=True)
@@ -110,7 +109,7 @@ def test_huge_file_is_refused():
 
 def test_rejected_photo_shows_no_grade():
     """With the real quality gate on, a drawing that the gate rejects must give the retake message and NO grade."""
-    from quality import quality as Q
+    import quality as Q
     gate_path = os.environ.get(Q.MODEL_ENV) or os.path.join(ROOT, Q.DEFAULT_MODEL_PATH)
     if not os.path.isfile(gate_path):
         pytest.skip("quality model not available")
@@ -169,7 +168,7 @@ def test_api_not_running_says_how_to_start_it(monkeypatch):
         raise requests.exceptions.ConnectionError("refused")
     monkeypatch.setattr(requests, "post", refused)
     at = run(png(fundus(h=700, w=900, seed=13)))
-    assert not at.exception and any("not running" in e.value and "uvicorn API:app" in e.value for e in at.error)
+    assert not at.exception and any("not running" in e.value and "uvicorn Backend_API.API:app" in e.value for e in at.error)
 
 
 def test_page_refuses_to_run_open_to_the_network(monkeypatch):

@@ -5,7 +5,7 @@ Images: EyePACS hi-res mirror, EyeQ-labelled names of DEV and REST patients only
 patients are excluded before any file is opened.
 Split (patient level, fixed):  dev patients -> qtest;  rest patients -> qval if
     sha256("eyeq-split-v1:<patient>") < 0.15 else qtrain
-Preparation: src/quality/quality.py prepare_quality (crop, pad, 224px, NO CLAHE), identical to the app.
+Preparation: Quality_Gate/quality.py prepare_quality (crop, pad, 224px, NO CLAHE), identical to the app.
 Outputs: quality_u8.npy, quality_meta.csv (stem, patient, quality, dr_grade, split), quality_data_summary.json
 """
 import glob
@@ -35,13 +35,13 @@ def bootstrap_code():
         z = glob.glob(f"{INPUT}/**/src.zip", recursive=True)[0]
         zipfile.ZipFile(z).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     return open(v[0]).read().strip() if v else "unknown"
 
 
 CODE_VERSION = bootstrap_code()
-from quality.quality import QUALITY_IMG_SIZE, prepare_quality  # noqa: E402
+from quality import QUALITY_IMG_SIZE, prepare_quality  # noqa: E402
 from retinograde_inference import load_rgb  # noqa: E402
 
 

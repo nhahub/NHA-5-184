@@ -5,9 +5,6 @@ import sys
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "training"))
 from data import aptos_v2 as D  # noqa: E402
 import train as T  # noqa: E402
 
@@ -105,8 +102,7 @@ def test_predict_memmap_fixed_batch_shape(tmp_path):
 
 
 def test_predict_run_id_matches_training_names():
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "archive", "experiments"))
-    import predict as P                            # the archived TTA prediction script
+    import predict as P                            # the TTA prediction script (experiments/)
     assert P.model_run_id("B", 3, 7, 224) == "B_f3_s7_224"
     with pytest.raises(AssertionError):            # test split refuses to run before the freeze
         P.main({"split": "test", "i_confirm_frozen": False})
@@ -139,8 +135,7 @@ def test_mix_run_id():
 
 
 def test_gradcam_overlay_and_spearman_without_tf():
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-    from explain import gradcam as G
+    import gradcam as G
     img = np.zeros((32, 32, 3), np.float32); img[8:24, 8:24] = 120
     heat = np.zeros((32, 32), np.float32); heat[10:14, 10:14] = 1.0
     out = G.overlay(img, heat)
@@ -154,7 +149,7 @@ def test_gradcam_overlay_and_spearman_without_tf():
 def test_full_pool_run_id_and_indices():
     assert T.run_id({**T.DEFAULTS, "candidate": "B", "img_size": 384}, -1) == "B_full_s42_384_mix"
     with pytest.raises(ValueError, match="final recipe"):
-        T.main({"candidate": "C"})                               # other designs live in archive/experiments
+        T.main({"candidate": "C"})                               # other designs live in experiments/
     m = _meta([("a", 0, 1, "train", 0), ("b", 1, 2, "train", 3), ("c", 2, 3, "test", -1)])
     tr, va = D.fold_indices(m, -1)
     assert list(tr) == [0, 1] and len(va) == 0                 # all training rows, never the test row

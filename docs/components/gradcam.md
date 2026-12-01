@@ -3,20 +3,20 @@
 **In short:** Grad-CAM shows which regions of the photo pushed the model towards a decision. On 81 IDRiD images with expert lesion masks, the heatmap for the *referral decision* points at real lesions far more often than chance: the hottest pixel lies on a lesion in **32%** of images, against 5% expected by chance, 11% for a "look at the centre" baseline and 0% for an optic-disc baseline. The heatmap is coarse and is not a lesion detector.
 
 ## What it does
-[`src/explain/gradcam.py`](../../src/explain/gradcam.py) produces a heatmap for one of two questions:
+[`Explainability/gradcam.py`](../../Explainability/gradcam.py) produces a heatmap for one of two questions:
 - **predicted grade** (`target="pred"`): what made the model choose this grade?
 - **referral decision** (`target="referable"`): what made it refer the eye (log P(grade ≥ 2))?
 
 The EfficientNet backbone is nested inside the model, so the code takes the last convolutional feature map and re-applies the classification head by hand to get gradients. On 8 images the hand-made head gives the same probabilities as the model to within 0.00004.
 
-[`src/explain/lesion_overlap.py`](../../src/explain/lesion_overlap.py) compares a heatmap with lesion masks, using plain pixel measures, no TensorFlow.
+[`Explainability/lesion_overlap.py`](../../Explainability/lesion_overlap.py) compares a heatmap with lesion masks, using plain pixel measures, no TensorFlow.
 
 ## How to run
 ```bash
 # everything below runs as a private Kaggle CPU job (kaggle/kernels/rg_gradcam.py, ~8 min)
 python kaggle/make_kernel.py build rg-gradcam && python kaggle/make_kernel.py push rg-gradcam
 python kaggle/make_kernel.py pull rg-gradcam --gallery          # gallery -> docs/figures_private/ (gitignored)
-python src/evaluation/gradcam_idrid.py                          # tables below, from the per-image CSV
+python Explainability/gradcam_idrid.py                          # tables below, from the per-image CSV
 ```
 
 ## Does the map depend on what the model learned? (sanity check)
@@ -63,7 +63,7 @@ With a 16-pixel tolerance (one Grad-CAM cell is 32 px; lesions then cover 47% of
 - **Corrected on 2026-11-22:** the first version of the retina mask spilled into the black corners of some images (75.8% of the square on average). It was replaced and the whole job was run again (`rg-gradcam`, code `8f15ccf`). The changes are small: enrichment 4.1× → 4.0×, chance level 4.6% → 4.8%, hottest pixel on a lesion unchanged at 32%. A second rerun (code `1e2ecd8`, for the sanity check) reproduced all IDRiD numbers exactly.
 
 ## Failure analysis
-Looked at the 81 images and at the numbers (`src/evaluation/gradcam_idrid.py`, plus the private galleries).
+Looked at the 81 images and at the numbers (`Explainability/gradcam_idrid.py`, plus the private galleries).
 
 - **Real misses are rare.** With a 16-pixel tolerance, the hottest pixel of the referral map is away from every marked lesion in **3 of 81** images: IDRiD_24 (P(≥2) = 0.10), IDRiD_26 (grade 3, P(≥2) = 0.997: a genuine miss of the explanation), and IDRiD_29, which the model grades 0 although it has lesions (a *grading* error, so the map explains a healthy call).
 - **A strict hit (0 tolerance) fails mostly for a technical reason:** lesions are a few pixels wide while one Grad-CAM cell is 32 px, so a peak that sits *next to* a lesion counts as a miss. The "worst by energy" pictures include maps that clearly sit on the lesion cluster (IDRiD_12, IDRiD_38, IDRiD_44).

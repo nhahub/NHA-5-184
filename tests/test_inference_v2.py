@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 import retinograde_inference as R  # noqa: E402
 from data import aptos_v2 as D  # noqa: E402
 
@@ -55,7 +54,7 @@ def test_image_size_is_one_setting():
     assert out.shape == (R.IMG_SIZE, R.IMG_SIZE, 3) and out.dtype == np.float32
     assert R.preprocess_image(img).shape == out.shape
     assert R.transform_mask(np.zeros(img.shape[:2], np.uint8), geom).shape == (R.IMG_SIZE, R.IMG_SIZE)
-    code = re.sub(r'""".*?"""', "", read("src", "retinograde_inference.py"), flags=re.S)
+    code = re.sub(r'""".*?"""', "", read("DR_Classification", "retinograde_inference.py"), flags=re.S)
     lines = [l.split("#")[0] for l in code.split("\n") if not l.startswith(("DEFAULT_MODEL_PATH =", "MODEL_NAME ="))]
     assert len(re.findall(r"\b384\b", "\n".join(lines))) == 1
 
@@ -136,11 +135,12 @@ def test_degenerate_probabilities():
 
 def test_five_grades_only():
     assert len(R.CLASS_NAMES) == 5
-    for root, _, files in os.walk(os.path.join(ROOT, "src")):
-        for f in files:
-            if f.endswith(".py"):
-                with open(os.path.join(root, f), encoding="utf-8") as fh:
-                    assert "screening_level" not in fh.read(), f
+    for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "Streamlit_App"):
+        for root, _, files in os.walk(os.path.join(ROOT, part)):
+            for f in files:
+                if f.endswith(".py"):
+                    with open(os.path.join(root, f), encoding="utf-8") as fh:
+                        assert "screening_level" not in fh.read(), f
 
 
 # ------------------------------------------------------------------ loading options

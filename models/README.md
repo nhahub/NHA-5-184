@@ -23,4 +23,4 @@ Never overwrite these; new models get new names (`*_v2`). Record file hashes in 
 - `B_full_s42_384_mix_model.keras` (81 MB) — EfficientNetB0 5-class, 384×384, APTOS + EyePACS. In this repo (`models/`, since the upstream merge of 2026-11-30) and in the private Kaggle dataset
   `omarashour206/rg-final-model` (trained on Colab, TF 2.21). Settings: `docs/frozen_config.json`.
 - Fold models `B_f{0..4}_s42_384_mix_model.keras` — outputs of kernels `rg-train-mix-b-pilot` (folds 0–1) and `rg-train-mix-b-s42` (folds 2–4).
-- Load with `src/model_io.load_model` (as saved; do not convert to float32 — see that file).
+- Load with `DR_Classification/model_io.load_model` (as saved; do not convert to float32 — see that file).

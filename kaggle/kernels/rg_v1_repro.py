@@ -4,7 +4,7 @@ rg-v1-repro (Kaggle, GPU T4, ~0.3 GPU-h). Re-score the frozen v1 cascade on the 
 Inputs : aptos2019-preprocessed-dataset (X_val/y_val), aptos-stage1-models
          (best_binary_dr_model.keras == stage1_v1, best_severity_model.keras), retinograde-code.
 Outputs: val_probs_v1.npz  p1, p2, y_true, threshold, stage2_model   (teammates' T11/T15 input, no GPU needed)
-         v1_repro.json     metrics via src/evaluation/metrics.py + model sha256 (compare with the team's earlier v1 results)
+         v1_repro.json     metrics via DR_Classification/evaluation/metrics.py + model sha256 (compare with the team's earlier v1 results)
 """
 import glob
 import hashlib
@@ -27,7 +27,7 @@ def bootstrap_code():
         z = glob.glob(f"{INPUT}/**/src.zip", recursive=True)[0]
         zipfile.ZipFile(z).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     return open(v[0]).read().strip() if v else "unknown"
 

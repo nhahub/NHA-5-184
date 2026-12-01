@@ -1,6 +1,6 @@
 # Component: Streamlit demo app
 
-**In short:** a one-page demo. Upload a fundus photo; the page sends it to the RetinoGrade API (`API.py`, see [api.md](api.md)), which checks its quality, then shows the DR grade (0–4), the class probabilities, a calibrated confidence, whether a human should look at it, the referable and sight-threatening flags, and a Grad-CAM heatmap. It is a **research prototype for decision support, not a medical device**; the disclaimer is shown on the page and with every result.
+**In short:** a one-page demo. Upload a fundus photo; the page sends it to the RetinoGrade API (`Backend_API/API.py`, see [api.md](api.md)), which checks its quality, then shows the DR grade (0–4), the class probabilities, a calibrated confidence, whether a human should look at it, the referable and sight-threatening flags, and a Grad-CAM heatmap. It is a **research prototype for decision support, not a medical device**; the disclaimer is shown on the page and with every result.
 
 ## How to run (from a fresh clone)
 Python 3.11–3.13, CPU only.
@@ -13,8 +13,8 @@ pip install -r requirements-app.txt             # TensorFlow 2.21, Keras 3.13, S
 The two model files come with the clone, in `models/` (see `models/README.md`). To use other copies, set
 `RG_MODEL=...` and `RG_QUALITY_MODEL=...`. Then start **two terminals, both from the project folder**:
 ```bash
-uvicorn API:app --host 127.0.0.1 --port 8000          # terminal 1: the API loads the models (wait for "startup complete")
-streamlit run app/streamlit_app.py                    # terminal 2: the page
+uvicorn Backend_API.API:app --host 127.0.0.1 --port 8000          # terminal 1: the API loads the models (wait for "startup complete")
+streamlit run Streamlit_App/streamlit_app.py                    # terminal 2: the page
 ```
 Start it **from the project folder**: the server then listens on **localhost only** (`.streamlit/config.toml`), so other devices cannot reach it. Started from elsewhere, the page refuses to work unless `--server.address localhost` (or, for a deliberate deployment, `RG_ALLOW_NETWORK=1`) is given. It is not published anywhere, and it sends no usage statistics. Open http://localhost:8501. If the API is not running, the page says so and shows the command that starts it. If the quality model is missing the result says clearly that image quality was *not* checked; if the grading model is missing the API does not start and names the missing file. `RG_API_URL` points the page to an API elsewhere (default http://127.0.0.1:8000).
 
@@ -31,7 +31,7 @@ The technical JSON is not shown on the page; the API returns it (`POST /predict`
 - Headless tests of the page with the real models, `tests/test_app.py` (15 tests at the time, TensorFlow environment): waiting message, a photo produces grade/flags/confidence/disclaimer, the heatmap toggle, bad/empty/tiny/oversized files explained, a photo rejected by the real gate shows no grade, the probability chart's order and axis, no internal details on the page, and the network guard.
 - Real-browser check (Edge, 2026-11-22, real upload button and real models): 9 of 9 EyePACS dev photos gave the expected quality message, grade, confidence, flags and review notice, and 10 of 10 problem files (text renamed to png, empty, tiny, huge, half a file, black, blurred, dark, Arabic file name, a landscape) gave the right message or grade with no crash.
 - A server start check: the health endpoint answers 200.
-- First use by a person in a browser (2026-11-22, one real photo without a known grade): quality message, grade, flags and both heatmaps worked. It showed one display bug, now fixed: heat was painted as speckles on the black background (`retina_mask` in `src/explain/lesion_overlap.py`). The referral heatmap is now the default, because it is the more reliable one. On 9 EyePACS dev photos (grades 0-4, one Usable, one Reject) the local pipeline gives the same grade as the stored predictions on 9 of 9 (largest probability difference 0.005) and the expected flags, review and quality messages. No photo of a patient is in the repository.
+- First use by a person in a browser (2026-11-22, one real photo without a known grade): quality message, grade, flags and both heatmaps worked. It showed one display bug, now fixed: heat was painted as speckles on the black background (`retina_mask` in `Explainability/lesion_overlap.py`). The referral heatmap is now the default, because it is the more reliable one. On 9 EyePACS dev photos (grades 0-4, one Usable, one Reject) the local pipeline gives the same grade as the stored predictions on 9 of 9 (largest probability difference 0.005) and the expected flags, review and quality messages. No photo of a patient is in the repository.
 
 ## Why this design
 - **Streamlit** is the simplest tool the team can read and present, and it runs on a laptop CPU.

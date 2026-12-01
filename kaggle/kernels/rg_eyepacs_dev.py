@@ -9,7 +9,7 @@ EyePACS 2015 train set (35,126 images, 17,563 patients) -> patient-level split, 
 Both eyes of a patient are always in the same split.
 
 Scoring: the 5 fold models of B seed 42 (224px), and the 2 fold models of the 384px pilot, each
-loaded as saved (src/model_io.py; verified to match GPU predictions on CPU). Frozen preprocess_rgb contract.
+loaded as saved (DR_Classification/model_io.py; verified to match GPU predictions on CPU). Frozen preprocess_rgb contract.
 Two mirrors of the same images are scored at 224px to separate "population gap" from "mirror gap":
     hires : tanlikesmath/diabetic-retinopathy-resized  (resized_train, ~1024px wide, aspect kept)
     lowres: sovitrath/...-colored-resized              (already squeezed to 224x224 by the mirror)
@@ -45,7 +45,7 @@ def bootstrap_code():
         z = glob.glob(f"{INPUT}/**/src.zip", recursive=True)[0]
         zipfile.ZipFile(z).extractall(f"{OUT}/_code")
         root = f"{OUT}/_code/src" if os.path.isdir(f"{OUT}/_code/src") else f"{OUT}/_code"
-    sys.path[:0] = [root, os.path.join(root, "training")]
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     v = glob.glob(f"{INPUT}/**/CODE_VERSION.txt", recursive=True)
     return open(v[0]).read().strip() if v else "unknown"
 

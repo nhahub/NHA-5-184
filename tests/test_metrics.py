@@ -5,8 +5,6 @@ import sys
 import numpy as np
 import pytest
 from sklearn.metrics import cohen_kappa_score, confusion_matrix, roc_auc_score
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from evaluation import metrics as M  # noqa: E402
 
 

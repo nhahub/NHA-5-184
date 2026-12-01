@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 import review as V  # noqa: E402
 from evaluation import calibration as K  # noqa: E402
 from retinograde_inference import CLASS_NAMES, REFERABLE_THRESHOLD  # noqa: E402

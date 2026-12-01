@@ -1,11 +1,11 @@
 # Component: inference (model v2)
 
-**In short:** [`src/retinograde_inference.py`](../../src/retinograde_inference.py) turns one fundus photo into a grade (0–4), probabilities and two referral flags. It is the only place where a photo is prepared for the model, so the app, Grad-CAM and the tests all see exactly the same pixels the model was trained on.
+**In short:** [`DR_Classification/retinograde_inference.py`](../../DR_Classification/retinograde_inference.py) turns one fundus photo into a grade (0–4), probabilities and two referral flags. It is the only place where a photo is prepared for the model, so the app, Grad-CAM and the tests all see exactly the same pixels the model was trained on.
 
 ## How to run
 ```bash
 # weights: argument, else the environment variable RG_MODEL, else models/B_full_s42_384_mix_model.keras
-python src/retinograde_inference.py eye.png --model models/B_full_s42_384_mix_model.keras
+python DR_Classification/retinograde_inference.py eye.png --model models/B_full_s42_384_mix_model.keras
 ```
 ```python
 from retinograde_inference import RetinoGrade

@@ -3,8 +3,8 @@ rg-latency (Kaggle, CPU only, ~10 min). Per-image CPU latency of the deployed pa
 read PNG -> preprocess_rgb (frozen contract) -> model.predict, batch size 1, at 224 vs 384.
 
 Each (img size, thread count, mode) runs in a fresh subprocess so TensorFlow's thread settings apply.
-The model is loaded as saved (src/model_io.load_model). Version 3 of this kernel also timed a
-"float32 copy"; it gave wrong outputs and was dropped (see src/model_io.py). Every run reports the
+The model is loaded as saved (DR_Classification/model_io.load_model). Version 3 of this kernel also timed a
+"float32 copy"; it gave wrong outputs and was dropped (see DR_Classification/model_io.py). Every run reports the
 difference to the stored GPU out-of-fold predictions as a correctness check.
 Inputs: retinograde-code, APTOS competition (33 fold-0 validation images), the saved fold-0 models of
 rg-train-b-s42 (224) and rg-train-384-b-pilot (384). Output: latency.json (small).
@@ -39,7 +39,8 @@ def worker(img: int, threads: int, mode: str):
     import tensorflow as tf
     tf.config.threading.set_intra_op_parallelism_threads(threads)
     tf.config.threading.set_inter_op_parallelism_threads(1)
-    sys.path[:0] = [code_root()]
+    root = code_root()
+    sys.path[:0] = [os.path.join(root, part) for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")] + [os.path.join(root, "DR_Classification", "training")]
     from retinograde_inference import load_rgb, preprocess_rgb
     from data import aptos_v2 as D
 

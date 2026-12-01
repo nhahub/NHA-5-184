@@ -1,13 +1,13 @@
 # Component: RetinoGrade API (FastAPI)
 
-**In short:** `API.py` is the only program that loads and runs the models. It takes one fundus photo and answers with the photo-quality verdict, the DR grade (0–4), the class probabilities, a calibrated confidence, the referable and sight-threatening flags, the "needs human review" notice and a Grad-CAM heatmap. The Streamlit page ([app.md](app.md)) only displays this answer. It is a **research prototype for decision support, not a medical device**; every answer carries the disclaimer.
+**In short:** `Backend_API/API.py` is the only program that loads and runs the models. It takes one fundus photo and answers with the photo-quality verdict, the DR grade (0–4), the class probabilities, a calibrated confidence, the referable and sight-threatening flags, the "needs human review" notice and a Grad-CAM heatmap. The Streamlit page ([app.md](app.md)) only displays this answer. It is a **research prototype for decision support, not a medical device**; every answer carries the disclaimer.
 
-The first version was written by a teammate (FastAPI backend in `nhahub/NHA-5-184`, extended in `omar-khaled67/DR-project-1.2`). On 2026-12-01 it was completed: it now uses the same verified code as the rest of the project (`src/pipeline.py`, `src/review.py`, `src/explain/gradcam.py`) and keeps the teammate's response keys (`quality`, `dr`, `gradcam`).
+The first version was written by a teammate (FastAPI backend in `nhahub/NHA-5-184`, extended in `omar-khaled67/DR-project-1.2`). On 2026-12-01 it was completed: it now uses the same verified code as the rest of the project (`Backend_API/pipeline.py`, `Backend_API/review.py`, `Explainability/gradcam.py`) and keeps the teammate's response keys (`quality`, `dr`, `gradcam`).
 
 ## How to run
 From the project folder, with `requirements-app.txt` installed (both model files come with the clone, in `models/`; see `models/README.md`):
 ```bash
-uvicorn API:app --host 127.0.0.1 --port 8000
+uvicorn Backend_API.API:app --host 127.0.0.1 --port 8000
 ```
 Wait for `Application startup complete` (the models load once, at start; a missing model file stops the start and names the file). Then open http://127.0.0.1:8000/docs to try it in the browser, or:
 ```bash
@@ -25,7 +25,7 @@ curl -F "file=@eye.jpg" "http://127.0.0.1:8000/predict?heatmap=referable"
 Result of `/predict` (probabilities, confidences and thresholds are **percentages**, 0–100):
 - `quality`: `class` (Good / Usable / Reject), `action` (ok / warn / retake), `confidence`, `message`, `probabilities`. `null` means the quality model is missing and quality was **not** checked.
 - `dr`: `predicted_class`, `predicted_grade`, `confidence` (raw), `confidence_calibrated`, `probabilities`, `referable`, `sight_threatening`, `p_referable`, `p_sight_threatening`, `thresholds`. **`null` when the photo is rejected**: no grade is given for a photo that cannot be judged.
-- `review`: `needs_review` and its `reasons` (`src/review.py`).
+- `review`: `needs_review` and its `reasons` (`Backend_API/review.py`).
 - `gradcam`: `target`, `target_name`, `image` (heatmap over the prepared image) and `prepared_image`, as PNG data URLs, and `empty` (no region increased the score). `null` with `heatmap=none` or for a rejected photo.
 - `filename`, `model_name`, `disclaimer`.
 
