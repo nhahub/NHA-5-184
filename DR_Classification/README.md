@@ -29,3 +29,6 @@ or `python DR_Classification/retinograde_inference.py eye.png`. Training runs on
 ## Results (one-time test, 2026-11-21)
 APTOS 733 images: QWK 0.898, accuracy 83.8% · EyePACS 3,428 images: QWK 0.669, referable AUC 0.907 ·
 IDRiD 516 images: QWK 0.714. Details: `docs/v2_model_report.md`, `docs/test_results.md`, `docs/components/inference.md`.
+
+**Charts:** `Notebooks/DR_Training.ipynb` (learning curves, cross-validation results) and
+`Notebooks/DR_Testing.ipynb` (test results, confusion matrices, v1 vs v2).

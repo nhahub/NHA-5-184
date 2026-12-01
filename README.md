@@ -47,7 +47,8 @@ Explainability/             Grad-CAM heatmaps and their check against IDRiD lesi
 Backend_API/                FastAPI: runs both models for one photo (API.py, pipeline.py, review.py) → README.md
 Streamlit_App/              the web page that shows the API's answer           → README.md
 models/                     the two model files the app needs
-Notebooks/                  the team's exploration notebooks + how the final model was trained on Colab
+Notebooks/                  DR_Training / DR_Testing: training and test results with charts;
+                            the team's exploration notebooks; the Colab run of the final model
 experiments/                one-off analyses behind docs/experiments.md (history, kept unchanged)
 kaggle/                     private Kaggle GPU/CPU jobs (data build, training, final test)
 tests/                      automatic tests (python -m pytest)
