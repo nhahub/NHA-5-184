@@ -28,24 +28,34 @@ BACKGROUND_MAX = 12.0                       # lowest threshold retina_mask may u
 
 
 def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
-    """(S, S, 3) model input -> bool mask of the retina (used for the metrics and for drawing the heatmap).
+    """(384, 384, 3) prepared photo -> True inside the retina, False on the black background.
 
-    A fixed low threshold is not enough: CLAHE can lift the noise of the black background above it, and the mask then
-    spilled into the corners (up to the whole photo rectangle). So: median filter, a threshold between the darkest corner
-    and the image centre (dark photos keep their retina), and only the largest region, with its holes filled."""
-    v = np.clip(np.asarray(image_0_255, np.float32), 0, 255).astype(np.uint8).max(axis=2)
-    S = v.shape[0]
-    v7, c = cv2.medianBlur(v, 7), S // 16
-    dark = min(float(np.median(p)) for p in (v7[:c, :c], v7[:c, -c:], v7[-c:, :c], v7[-c:, -c:]))     # darkest corner
-    centre = float(np.median(v7[S // 4:S - S // 4, S // 4:S - S // 4]))
-    level = max(BACKGROUND_MAX, dark + 0.15 * (centre - dark))
-    m = (v7 > level).astype(np.uint8)
-    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    out = np.zeros(v.shape, np.uint8)
-    if cs:
-        cv2.drawContours(out, [max(cs, key=cv2.contourArea)], -1, 1, -1)
-    return out.astype(bool)
+    Used to draw the heatmap only on the eye, and for the IDRiD metrics. A fixed threshold is not enough:
+    CLAHE can lift the noise of the black background above it. So the threshold is placed between the
+    darkest corner and the centre of the photo, and only the largest region is kept.
+    """
+    brightness = np.clip(np.asarray(image_0_255, np.float32), 0, 255).astype(np.uint8).max(axis=2)
+    size = brightness.shape[0]
+
+    # 1. smooth away single noisy pixels
+    smooth = cv2.medianBlur(brightness, 7)
+
+    # 2. threshold: 15% of the way from the darkest corner to the centre (dark photos keep their retina)
+    c = size // 16
+    corners = [smooth[:c, :c], smooth[:c, -c:], smooth[-c:, :c], smooth[-c:, -c:]]
+    darkest_corner = min(float(np.median(corner)) for corner in corners)
+    centre = float(np.median(smooth[size // 4:size - size // 4, size // 4:size - size // 4]))
+    level = max(BACKGROUND_MAX, darkest_corner + 0.15 * (centre - darkest_corner))
+    mask = (smooth > level).astype(np.uint8)
+
+    # 3. remove small specks, then keep only the largest region with its holes filled
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    retina = np.zeros(brightness.shape, np.uint8)
+    if contours:
+        cv2.drawContours(retina, [max(contours, key=cv2.contourArea)], -1, 1, -1)
+    return retina.astype(bool)
 
 
 def dilate(mask: np.ndarray, tol: int) -> np.ndarray:

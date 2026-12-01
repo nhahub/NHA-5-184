@@ -134,12 +134,6 @@ def test_degenerate_probabilities():
         R.v2_result([0.5, 0.5])
 
 
-def test_v1_decision_is_unchanged():
-    r = R.v1_result(0.8, np.array([0.1, 0.6, 0.2, 0.1]))
-    assert set(r) == V1_KEYS and r["grade"] == 2 and r["referable"] and not r["sight_threatening"] and r["threshold"] == 0.3
-    assert R.v1_result(0.29, np.array([0, 0, 0, 1.0]))["grade"] == 0
-
-
 def test_five_grades_only():
     assert len(R.CLASS_NAMES) == 5
     for root, _, files in os.walk(os.path.join(ROOT, "src")):
@@ -159,15 +153,9 @@ def test_model_path_resolution(tmp_path, monkeypatch):
         R.resolve_model_path(str(tmp_path / "missing.keras"))
 
 
-def test_v1_must_be_asked_for_explicitly():
+def test_only_v2_models_are_loaded():
     with pytest.raises(TypeError):
-        R.RetinoGrade("stage1.keras", "stage2.keras")                      # old positional call is refused
-    with pytest.raises(ValueError, match="version='v1'"):
-        R.RetinoGrade(stage1_path="a", stage2_path="b")
-    with pytest.raises(ValueError, match="needs stage1_path"):
-        R.RetinoGrade(version="v1")
-    with pytest.raises(ValueError, match="Unknown version"):
-        R.RetinoGrade(version="v3")
+        R.RetinoGrade("stage1.keras", "stage2.keras")                      # the old two-model call is refused
 
 
 @pytest.mark.parametrize("bad", [b"not an image", np.zeros((10, 10)), np.zeros((10, 10, 3), np.float32)])
