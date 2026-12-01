@@ -23,11 +23,11 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from data import aptos_v2 as D                      # noqa: E402
 from evaluation import metrics as M                 # noqa: E402
-import train as T                                   # noqa: E402
+import train_harness as T                                   # noqa: E402
 
 DEFAULTS = dict(
     candidate="B",

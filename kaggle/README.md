@@ -35,11 +35,12 @@ python src/evaluation/report.py --runs kaggle/runs
 | `rg-data-v2` | CPU | ~0.5 h | code, APTOS, IDRiD, **rg-recon output** | `aptos_v2_u8.npy` + meta, `idrid_u8.npy` + meta, `data_v2_summary.json` |
 | `rg-train-<suffix>` | GPU T4 | ~0.1 (QUICK_TEST) to ~2 GPU-h (5 folds) | code, **rg-data-v2 output** | `runs/<run_id>/run.json`, `oof_preds.npz`, `*.keras` |
 
-Training configs are JSON overrides of `DEFAULTS` in `src/training/train.py`, for example:
+Training configs are JSON overrides of `DEFAULTS` in `src/training/train.py` (the final recipe), for example:
 ```bash
-python kaggle/make_kernel.py build rg-train --suffix qt  --config '{"candidate":"B","folds":[0],"quick_test":true}'
-python kaggle/make_kernel.py build rg-train --suffix b-s42 --config '{"candidate":"B","folds":[0,1,2,3,4],"seed":42}'
+python kaggle/make_kernel.py build rg-train --suffix qt  --config '{"folds":[0],"quick_test":true}'
+python kaggle/make_kernel.py build rg-train --suffix mix-b-s42 --config '{"folds":[0,1,2,3,4],"seed":42}'
 ```
+The other designs (candidates A and C, TTA, learning curve) need `archive/experiments/train_harness.py`.
 Order: `rg-recon` → (`rg-v1-repro` in parallel) → `rg-data-v2` → `rg-train-qt` smoke test → real runs.
 
 ## Colab fallback (only if the weekly Kaggle GPU quota runs out)

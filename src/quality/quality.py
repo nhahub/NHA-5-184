@@ -75,14 +75,15 @@ class QualityGate:
     """The quality model: load it once, then call predict() for each photo."""
 
     def __init__(self, model_path=None):
-        import tensorflow as tf                 # imported here, so the rest of this file works without TensorFlow
-        from model_io import load_model
         from retinograde_inference import default_path
 
         path = str(model_path or os.environ.get(MODEL_ENV) or default_path(DEFAULT_MODEL_PATH))
         if not os.path.isfile(path):
             raise FileNotFoundError(f"Quality model not found: {path}. "
                                     f"Pass model_path or set {MODEL_ENV} (see models/README.md).")
+
+        import tensorflow as tf                 # imported here, so the rest of this file works without TensorFlow
+        from model_io import load_model
         self.model_path = path
         self.model = load_model(path)
 

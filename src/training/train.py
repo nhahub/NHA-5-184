@@ -1,20 +1,26 @@
 """
-RetinoGrade AI - v2 training harness (config-driven; runs inside Kaggle kernels, TF 2.20 / Keras 3).
+RetinoGrade AI - training the grading model v2 (runs on a Kaggle or Colab GPU, TensorFlow 2.21 / Keras 3).
 
-Candidates (see docs/experiments.md):
-  A  cascade  : Stage 1 sigmoid (DR vs no DR) + Stage 2 softmax over grades 1-4 (v1 design, retrained on folds)
-  B  softmax5 : single EfficientNet, 5-class softmax
-  C  ordinal  : single EfficientNet, 1 linear output, Huber loss, grade = thresholds(score)
+The recipe of the final model "B384-mix-v2":
+    model     EfficientNetB0 (ImageNet weights) -> average pooling -> dropout 0.3 -> 5-class softmax
+    images    384 x 384, prepared by preprocess_rgb (stored as uint8 by the rg-data-v2 kernel)
+    data      APTOS training folds + 8,000 EyePACS images (balanced over the grades)
+    phase 1   3 epochs, backbone frozen, learning rate 1e-3          (only the new last layer learns)
+    phase 2   up to 15 epochs, whole backbone, learning rate 1e-4 falling along a cosine curve
+              (BatchNorm layers stay frozen)
+    weights   rare grades count more: (balanced class weight) ** 0.5
+    augment   random flips, rotations and small brightness / contrast changes, inside the retina only
+    best epoch the epoch with the best score = 0.5 * QWK(APTOS fold) + 0.5 * QWK(EyePACS check images)
 
-Per fold it writes to <out_dir>/<run_id>/:
-  run.json        config + fold-val metrics + history (small -> downloaded for docs/experiments.md)
-  oof_preds.npz   fold-val predictions (small -> downloaded; report.py stitches 5 folds into OOF)
-  *.keras         model(s) (stay on Kaggle)
-The test split is NOT touched unless cfg["predict_test"] is True (Phase 3, once).
+How it was run:
+    5 cross-validation folds:  main({"folds": [0, 1, 2, 3, 4]})                     -> B_f0_s42_384_mix ...
+    final model, all data:     main({"folds": [-1], "ft_stop_epoch": 9, "eval_eyepacs_dev": True})
+                                                                                   -> B_full_s42_384_mix
+    (9 = the typical best fine-tuning epoch of the 5 folds; with no fold left out there is nothing to choose on.)
 
-Usage inside a kernel:
-    import train; train.main({"candidate": "B", "folds": [0, 1, 2, 3, 4], "seed": 42})
-Locally (no TF) only the pure helpers are importable.
+Per run it writes to <out_dir>/<run_id>/: run.json (settings, scores, history), oof_preds.npz (predictions
+for the left-out fold) and the .keras model file. The held-out test images are never used here.
+The other experiments (two-model cascade, ordinal model, TTA, learning curve) are in archive/experiments/.
 """
 from __future__ import annotations
 
@@ -28,105 +34,90 @@ import time
 
 import numpy as np
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.dirname(_HERE))           # .../src
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # the src folder
 
 from data import aptos_v2 as D                      # noqa: E402
 from evaluation import metrics as M                 # noqa: E402
 
 DEFAULTS = dict(
-    candidate="B",            # "A" | "B" | "C"
-    folds=[0],                # folds run sequentially in this kernel
+    candidate="B",              # the name of this design in docs/experiments.md (one 5-class model)
+    folds=[0],                  # which folds to train, one after the other; -1 = all training data
     seed=42,
-    img_size=224,             # must equal the stored array size (384 needs an rg-data-v2 rebuild)
-    quick_test=False,         # True: 64 train / 48 val images, 1+1 epochs (smoke test)
+    img_size=384,               # must equal the size of the stored image arrays
+    quick_test=False,           # True: 64 train / 48 check images, 1 + 1 epochs (to test the code quickly)
     batch_size=32,
-    epochs_head=3, lr_head=1e-3,                       # phase 1: backbone frozen
-    epochs_ft=15, lr_ft=1e-4, finetune_layers=-1,      # phase 2: -1 = whole backbone (BatchNorm stays frozen)
-    patience=5,
+    epochs_head=3, lr_head=1e-3,                        # phase 1: backbone frozen
+    epochs_ft=15, lr_ft=1e-4, finetune_layers=-1,       # phase 2: -1 = the whole backbone
+    patience=5,                 # stop phase 2 after 5 epochs without a better score
     dropout=0.3,
-    class_weight_power=0.5,   # sample weight = (balanced weight) ** power, from ORIGINAL images only
-    augment=True,             # on-the-fly only (no stored augmented copies)
-    mixed_precision=True,
-    tta=False,                # 4-view flip TTA at prediction time (candidate G)
-    cascade_threshold=0.3,    # candidate A decision threshold (re-tuned on OOF by report.py)
-    predict_test=False,       # Phase 3 only
-    train_fraction=1.0,       # <1: nested class-stratified subset of the fold's training images (learning curve)
-    extra_data=None,          # "eyepacs": add EyePACS rest images to every fold's training set (mixed training)
-    extra_n=8000,             # EyePACS images per fold (class-stratified sample of the rtrain pool)
-    extra_val_weight=0.5,     # epoch selection score = (1-w) * QWK(APTOS fold-val) + w * QWK(EyePACS rval)
-    extra_val_max=800,        # EyePACS rval images scored per epoch (stratified subset, keeps epochs fast)
-    eval_eyepacs_dev=False,   # after training, score the EyePACS dev patients (never used for selection)
-    ft_stop_epoch=None,       # full-pool model: stop fine-tuning after this many epochs, keeping the
-                              # learning-rate schedule of epochs_ft (= where the CV runs peaked)
+    class_weight_power=0.5,     # sample weight = (balanced class weight) ** 0.5
+    augment=True,
+    mixed_precision=True,       # faster on the GPU; the last layer stays float32
+    extra_data="eyepacs",       # add EyePACS images to every fold's training data
+    extra_n=8000,               # how many EyePACS images (balanced over the grades)
+    extra_val_weight=0.5,       # share of the EyePACS QWK in the best-epoch score
+    extra_val_max=800,          # EyePACS check images scored after every epoch
+    eval_eyepacs_dev=False,     # after training, score the EyePACS dev patients (never used for choices)
+    ft_stop_epoch=None,         # all-data model: stop phase 2 after this many epochs
     save_model=True,
     weights="imagenet",
-    data_dir=None,            # None = search /kaggle/input for aptos_v2_u8.npy
+    data_dir=None,              # None = search /kaggle/input for aptos_v2_u8.npy
     out_dir="/kaggle/working/runs",
 )
 
 
-# ----------------------------------------------------------------------------- pure helpers (testable locally)
+# ---------------------------------------------------------------- small helpers (no TensorFlow)
 def run_id(cfg: dict, fold: int) -> str:
-    part = "full" if fold < 0 else f"f{fold}"           # fold -1 = train on the whole training pool
-    rid = f"{cfg['candidate']}_{part}_s{cfg['seed']}_{cfg['img_size']}"
-    if cfg.get("train_fraction", 1.0) < 1.0:
-        rid += f"_p{round(cfg['train_fraction'] * 100)}"
-    if cfg.get("extra_data"):
-        rid += "_mix"
-    if cfg.get("tta"):
-        rid += "_tta"
-    return rid + ("_qt" if cfg["quick_test"] else "")
+    """Name of a run, e.g. B_f0_s42_384_mix (fold 0) or B_full_s42_384_mix (all data)."""
+    part = "full" if fold < 0 else f"f{fold}"
+    name = f"{cfg['candidate']}_{part}_s{cfg['seed']}_{cfg['img_size']}_mix"
+    if cfg["quick_test"]:
+        name += "_qt"
+    return name
 
 
 def balanced_sample_weights(labels, power: float, n_classes: int) -> np.ndarray:
+    """A weight per image: images of rare grades count more. power 1 = fully balanced, 0 = all equal."""
     labels = np.asarray(labels).astype(int)
     counts = np.bincount(labels, minlength=n_classes)
-    w = (len(labels) / (n_classes * np.maximum(counts, 1))) ** power
-    return w[labels].astype(np.float32)
+    class_weight = (len(labels) / (n_classes * np.maximum(counts, 1))) ** power
+    return class_weight[labels].astype(np.float32)
 
 
 def quick_subset(idx: np.ndarray, n: int, seed: int) -> np.ndarray:
+    """n random indices (for the quick test)."""
     rng = np.random.default_rng(seed)
     return np.sort(rng.choice(idx, min(n, len(idx)), replace=False))
 
 
 def fraction_subset(idx: np.ndarray, labels: np.ndarray, frac: float, seed: int) -> np.ndarray:
-    """Class-stratified subset of `idx` (labels aligned with idx). Nested: for a fixed seed the subset
-    for a smaller fraction is always contained in the subset for a larger one (same permutation, prefix)."""
+    """The same fraction of every grade (labels are aligned with idx)."""
     if frac >= 1.0:
         return np.asarray(idx)
     rng = np.random.default_rng(seed)
     keep = []
-    for c in np.unique(labels):
-        members = np.asarray(idx)[labels == c]
-        perm = members[rng.permutation(len(members))]
-        keep.append(perm[:max(1, int(round(frac * len(members))))])
+    for grade in np.unique(labels):
+        members = np.asarray(idx)[labels == grade]
+        shuffled = members[rng.permutation(len(members))]
+        keep.append(shuffled[:max(1, int(round(frac * len(members))))])
     return np.sort(np.concatenate(keep))
 
 
-def summarize_predictions(candidate: str, y_true, out: dict, cascade_threshold: float = 0.3) -> dict:
-    """Turn raw model outputs into pred / score_dr / score_ref (same for fold-val, OOF and test)."""
-    if candidate == "A":
-        probs5 = M.cascade_probs5(out["p1"], out["p2"])
-        pred = M.cascade_predict(out["p1"], out["p2"], cascade_threshold)
-        res = dict(probs5=probs5, pred=pred, score_dr=np.asarray(out["p1"]).ravel(),
-                   score_ref=probs5[:, 2:].sum(1), p1=np.asarray(out["p1"]).ravel(), p2=out["p2"])
-    elif candidate == "B":
-        probs5 = np.asarray(out["probs5"], dtype=np.float64)
-        res = dict(probs5=probs5, pred=probs5.argmax(1), score_dr=1.0 - probs5[:, 0],
-                   score_ref=probs5[:, 2:].sum(1))
-    elif candidate == "C":
-        score = np.asarray(out["score"], dtype=np.float64).ravel()
-        res = dict(score=score, pred=M.apply_thresholds(score), score_dr=score, score_ref=score)
-    else:
-        raise ValueError(candidate)
-    res["y_true"] = np.asarray(y_true).astype(np.int64)
-    return res
+def summarize_predictions(y_true, probs5) -> dict:
+    """5 probabilities per image -> predicted grade and the two screening scores."""
+    probs5 = np.asarray(probs5, dtype=np.float64)
+    return {
+        "probs5": probs5,
+        "pred": probs5.argmax(1),
+        "score_dr": 1.0 - probs5[:, 0],            # P(any DR)
+        "score_ref": probs5[:, 2:].sum(1),         # P(grade >= 2)
+        "y_true": np.asarray(y_true).astype(np.int64),
+    }
 
 
-# ----------------------------------------------------------------------------- TF parts
+# ---------------------------------------------------------------- the model
 def set_seeds(seed: int) -> None:
+    """Same random numbers on every run."""
     import tensorflow as tf
     os.environ["PYTHONHASHSEED"] = str(seed)
     random.seed(seed)
@@ -135,126 +126,113 @@ def set_seeds(seed: int) -> None:
 
 
 def build_model(kind: str, img_size: int, dropout: float, weights="imagenet"):
-    """kind: sigmoid | softmax4 | softmax5 | regression. Returns (model, backbone)."""
+    """EfficientNetB0 backbone + new last layer. kind "softmax5" = grading, "softmax3" = quality gate.
+    Returns (model, backbone)."""
     import tensorflow as tf
     from tensorflow.keras import layers
 
-    base = tf.keras.applications.EfficientNetB0(weights=weights, include_top=False,
-                                                input_shape=(img_size, img_size, 3))
-    base.trainable = False
-    inputs = layers.Input(shape=(img_size, img_size, 3))      # 0-255 input (EfficientNet rescales inside)
-    x = base(inputs, training=False)
+    n_outputs = {"softmax5": 5, "softmax3": 3}[kind]
+    backbone = tf.keras.applications.EfficientNetB0(weights=weights, include_top=False,
+                                                    input_shape=(img_size, img_size, 3))
+    backbone.trainable = False
+    inputs = layers.Input(shape=(img_size, img_size, 3))   # 0..255 (EfficientNet rescales inside)
+    x = backbone(inputs, training=False)
     x = layers.GlobalAveragePooling2D()(x)
     x = layers.Dropout(dropout)(x)
-    if kind == "sigmoid":
-        outputs = layers.Dense(1, activation="sigmoid", dtype="float32")(x)
-    elif kind == "softmax4":
-        outputs = layers.Dense(4, activation="softmax", dtype="float32")(x)
-    elif kind == "softmax3":
-        outputs = layers.Dense(3, activation="softmax", dtype="float32")(x)
-    elif kind == "softmax5":
-        outputs = layers.Dense(5, activation="softmax", dtype="float32")(x)
-    elif kind == "regression":
-        outputs = layers.Dense(1, activation="linear", dtype="float32")(x)
-    else:
-        raise ValueError(kind)
-    return tf.keras.Model(inputs, outputs), base
+    outputs = layers.Dense(n_outputs, activation="softmax", dtype="float32")(x)
+    return tf.keras.Model(inputs, outputs), backbone
 
 
 def _compile(model, kind: str, lr):
+    """Adam optimizer and cross-entropy loss (grades are given as numbers 0..4)."""
     import tensorflow as tf
-    if kind == "sigmoid":
-        loss = "binary_crossentropy"
-    elif kind == "regression":
-        loss = tf.keras.losses.Huber(delta=1.0)
-    else:
-        loss = "sparse_categorical_crossentropy"
-    model.compile(optimizer=tf.keras.optimizers.Adam(lr), loss=loss)
+    model.compile(optimizer=tf.keras.optimizers.Adam(lr), loss="sparse_categorical_crossentropy")
 
 
-def _unfreeze(base, n_layers: int) -> None:
+def _unfreeze(backbone, n_layers: int) -> None:
+    """Let the last n_layers of the backbone learn (-1 = all of them). BatchNorm layers stay frozen."""
     import tensorflow as tf
-    base.trainable = True
-    layers_ = base.layers if n_layers < 0 else base.layers[-n_layers:]
-    keep = set(id(l) for l in layers_)
-    for layer in base.layers:
-        layer.trainable = id(layer) in keep and not isinstance(layer, tf.keras.layers.BatchNormalization)
+    backbone.trainable = True
+    chosen = backbone.layers if n_layers < 0 else backbone.layers[-n_layers:]
+    chosen_ids = set(id(layer) for layer in chosen)
+    for layer in backbone.layers:
+        is_batchnorm = isinstance(layer, tf.keras.layers.BatchNormalization)
+        layer.trainable = id(layer) in chosen_ids and not is_batchnorm
 
 
-def _score_fn(kind: str, X, val_idx, y_val, tta: bool, extra_val=None, extra_w: float = 0.0):
-    """Model-selection metric on the fold-val split (higher = better).
-    extra_val: optional (X, idx, y) of a second validation set (softmax5 only); the score becomes
-    (1 - extra_w) * QWK(fold-val) + extra_w * QWK(extra)."""
-    base = _score_fn_single(kind, X, val_idx, y_val, tta)
+def make_score_fn(X, val_idx, y_val, extra_val=None, extra_w: float = 0.0):
+    """The score that picks the best epoch (higher = better):
+    (1 - extra_w) * QWK on the APTOS fold + extra_w * QWK on the EyePACS check images."""
+    def aptos_qwk(model):
+        return M.qwk(y_val, D.predict_memmap(model, X, val_idx).argmax(1))
+
     if not extra_val:
-        return base
-    Xe, ie, ye = extra_val
+        return aptos_qwk
+    X_extra, idx_extra, y_extra = extra_val
 
-    def mixed(model):
-        e = M.qwk(ye, D.predict_memmap(model, Xe, ie, tta=tta).argmax(1))
-        return (1 - extra_w) * base(model) + extra_w * e
-    return mixed
-
-
-def _score_fn_single(kind: str, X, val_idx, y_val, tta: bool):
-    def score(model):
-        out = D.predict_memmap(model, X, val_idx, tta=tta)
-        if kind == "sigmoid":
-            return M.binary_auc(y_val, out.ravel())
-        if kind == "softmax4":
-            return M.qwk(y_val, out.argmax(1), n_classes=4)
-        if kind == "softmax5":
-            return M.qwk(y_val, out.argmax(1))
-        return M.qwk(y_val, M.apply_thresholds(out.ravel()))
-    return score
+    def mixed_score(model):
+        eyepacs_qwk = M.qwk(y_extra, D.predict_memmap(model, X_extra, idx_extra).argmax(1))
+        return (1 - extra_w) * aptos_qwk(model) + extra_w * eyepacs_qwk
+    return mixed_score
 
 
 def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: int, extra_val=None):
-    """Two-phase training (head, then fine-tune); keeps the best weights by the fold-val metric."""
+    """Phase 1 (last layer only), then phase 2 (fine-tuning). Keeps the weights of the best epoch."""
     import tensorflow as tf
 
     class BestKeeper(tf.keras.callbacks.Callback):
+        """After every epoch: compute the score, remember the best weights, stop when it stops improving."""
+
         def __init__(self, score, patience):
             super().__init__()
-            self.score, self.patience = score, patience
-            self.best, self.best_weights, self.wait, self.log = -math.inf, None, 0, []
+            self.score = score
+            self.patience = patience
+            self.best = -math.inf
+            self.best_weights = None
+            self.wait = 0
+            self.log = []
 
         def on_epoch_end(self, epoch, logs=None):
-            if self.score is None:                      # final model on all data: fixed epochs, no selection
-                self.log.append({"phase": self.phase, "epoch": epoch,
-                                 "loss": float((logs or {}).get("loss", float("nan")))})
+            loss = float((logs or {}).get("loss", float("nan")))
+            if self.score is None:                  # all-data model: fixed epochs, nothing to choose on
+                self.log.append({"phase": self.phase, "epoch": epoch, "loss": loss})
                 return
             s = float(self.score(self.model))
-            self.log.append({"phase": self.phase, "epoch": epoch, "val_score": s,
-                             "loss": float((logs or {}).get("loss", float("nan")))})
+            self.log.append({"phase": self.phase, "epoch": epoch, "val_score": s, "loss": loss})
             print(f"  [{self.phase}] epoch {epoch}: val_score={s:.4f}")
             if s > self.best + 1e-4:
-                self.best, self.best_weights, self.wait = s, self.model.get_weights(), 0
+                self.best = s
+                self.best_weights = self.model.get_weights()
+                self.wait = 0
             else:
                 self.wait += 1
                 if self.wait >= self.patience:
                     self.model.stop_training = True
 
-    model, base = build_model(kind, cfg["img_size"], cfg["dropout"], cfg["weights"])
+    model, backbone = build_model(kind, cfg["img_size"], cfg["dropout"], cfg["weights"])
     weights = balanced_sample_weights(y_tr, cfg["class_weight_power"], n_classes_w)
-    labels = np.asarray(y_tr, dtype=np.float32 if kind in ("sigmoid", "regression") else np.int32)
+    labels = np.asarray(y_tr, dtype=np.int32)
     train_ds = D.make_dataset(X, tr_idx, labels, weights, cfg["batch_size"], training=True,
                               augment=cfg["augment"], seed=cfg["seed"])
-    score = None if len(va_idx) == 0 else _score_fn(kind, X, va_idx, y_va, tta=False, extra_val=extra_val,
-                                                    extra_w=cfg.get("extra_val_weight", 0.0))
+    score = None
+    if len(va_idx) > 0:
+        score = make_score_fn(X, va_idx, y_va, extra_val, cfg.get("extra_val_weight", 0.0))
     keeper = BestKeeper(score, cfg["patience"])
     quick = cfg["quick_test"]
 
+    # phase 1: only the new last layer learns
     keeper.phase = "head"
     _compile(model, kind, cfg["lr_head"])
     model.fit(train_ds, epochs=1 if quick else cfg["epochs_head"], callbacks=[keeper], verbose=2)
 
-    keeper.phase, keeper.wait = "finetune", 0
-    _unfreeze(base, cfg["finetune_layers"])
+    # phase 2: the backbone learns too, with a learning rate that falls along a cosine curve
+    keeper.phase = "finetune"
+    keeper.wait = 0
+    _unfreeze(backbone, cfg["finetune_layers"])
     steps = math.ceil(len(tr_idx) / cfg["batch_size"]) * max(1, cfg["epochs_ft"])
     _compile(model, kind, tf.keras.optimizers.schedules.CosineDecay(cfg["lr_ft"], steps))
-    n_ft = cfg.get("ft_stop_epoch") or cfg["epochs_ft"]
-    model.fit(train_ds, epochs=1 if quick else n_ft, callbacks=[keeper], verbose=2)
+    n_epochs = cfg.get("ft_stop_epoch") or cfg["epochs_ft"]
+    model.fit(train_ds, epochs=1 if quick else n_epochs, callbacks=[keeper], verbose=2)
 
     if keeper.best_weights is not None:
         model.set_weights(keeper.best_weights)
@@ -262,113 +240,100 @@ def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: 
 
 
 def _code_version() -> str:
-    p = D.find_file("CODE_VERSION.txt", required=False)
-    return open(p).read().strip() if p else "unknown"
+    """The code commit, written next to the code on Kaggle (CODE_VERSION.txt)."""
+    path = D.find_file("CODE_VERSION.txt", required=False)
+    return open(path).read().strip() if path else "unknown"
+
+
+# ---------------------------------------------------------------- one run
+def add_eyepacs(cfg: dict, X, tr_idx, y_tr, fold: int):
+    """Mixed training: the APTOS training images plus EyePACS images, and EyePACS check images."""
+    X_eye, meta_eye = D.load_eyepacs("rest")
+    ok = meta_eye.ok.to_numpy().astype(bool)
+    pool = np.where(ok & (meta_eye.part == "rtrain").to_numpy())[0]     # EyePACS images we may train on
+    rval = np.where(ok & (meta_eye.part == "rval").to_numpy())[0]       # EyePACS images for the epoch score
+    grade_eye = meta_eye.grade.to_numpy().astype(np.int64)
+
+    chosen = fraction_subset(pool, grade_eye[pool], min(1.0, cfg["extra_n"] / len(pool)),
+                             2000 + 10 * cfg["seed"] + fold)
+    check = fraction_subset(rval, grade_eye[rval], min(1.0, cfg["extra_val_max"] / len(rval)), 3000 + fold)
+
+    X_all = D.StackedArrays(X, X_eye)                   # APTOS images first, EyePACS after them
+    idx_all = np.concatenate([tr_idx, len(X) + chosen])
+    y_all = np.concatenate([y_tr, grade_eye[chosen]])
+    extra_val = (X_eye, check, grade_eye[check])
+    info = {"n_extra_train": int(len(chosen)), "extra_grades": np.bincount(grade_eye[chosen], minlength=5).tolist(),
+            "n_extra_val": int(len(check)), "extra_val_grades": np.bincount(grade_eye[check], minlength=5).tolist()}
+    print(f"  mixed training: + {len(chosen)} EyePACS {info['extra_grades']} | rval {len(check)}")
+    return X_all, idx_all, y_all, extra_val, info
+
+
+def score_eyepacs_dev(model, out_dir: str) -> dict:
+    """Score the EyePACS dev patients (a check only, never used to choose anything)."""
+    X_dev, meta_dev = D.load_eyepacs("dev")
+    ok = np.where(meta_dev.ok.to_numpy().astype(bool))[0]
+    probs = D.predict_memmap(model, X_dev, ok)
+    y = meta_dev.grade.to_numpy().astype(np.int64)[ok]
+    np.savez_compressed(os.path.join(out_dir, "eyepacs_dev_preds.npz"), stem=meta_dev.stem.to_numpy().astype(str)[ok],
+                        patient=meta_dev.patient.to_numpy().astype(str)[ok], y=y, probs5=probs)
+    report = M.full_report(y, probs.argmax(1), 1.0 - probs[:, 0], probs[:, 2:].sum(1), n_boot=200)
+    print(f"  EyePACS dev: QWK {report['qwk']:.4f}  referable sens/spec "
+          f"{report['referable_sens']:.3f}/{report['referable_spec']:.3f}")
+    return report
 
 
 def run_fold(cfg: dict, X, meta, fold: int) -> dict:
+    """Train on every fold except `fold`, check on `fold` (fold -1: train on all training images)."""
     import tensorflow as tf
 
-    t0 = time.time()
+    start_time = time.time()
     set_seeds(cfg["seed"] + fold)
     rid = run_id(cfg, fold)
     out_dir = os.path.join(cfg["out_dir"], rid)
     os.makedirs(out_dir, exist_ok=True)
 
+    # 1. which APTOS images to train on and which to check on
     tr_idx, va_idx = D.fold_indices(meta, fold)
     if cfg["quick_test"]:
-        tr_idx, va_idx = quick_subset(tr_idx, 64, cfg["seed"]), quick_subset(va_idx, 48, cfg["seed"])
+        tr_idx = quick_subset(tr_idx, 64, cfg["seed"])
+        va_idx = quick_subset(va_idx, 48, cfg["seed"])
     grade = meta.grade.to_numpy().astype(np.int64)
-    if cfg["train_fraction"] < 1.0:    # validation fold stays complete -> scores comparable across fractions
-        tr_idx = fraction_subset(tr_idx, grade[tr_idx], cfg["train_fraction"], 1000 + fold)
     y_tr, y_va = grade[tr_idx], grade[va_idx]
     print(f"\n=== {rid}: train {len(tr_idx)} {np.bincount(y_tr, minlength=5)} | "
           f"val {len(va_idx)} {np.bincount(y_va, minlength=5)}")
 
-    Xtr, tr_fit, y_fit, extra_val, extra_info = X, tr_idx, y_tr, None, None
-    if cfg.get("extra_data"):
-        assert cfg["extra_data"] == "eyepacs" and cfg["candidate"] == "B", "mixed training: candidate B only"
-        Xe, me = D.load_eyepacs("rest")
-        ok = me.ok.to_numpy().astype(bool)
-        pool = np.where(ok & (me.part == "rtrain").to_numpy())[0]
-        rval = np.where(ok & (me.part == "rval").to_numpy())[0]
-        ge = me.grade.to_numpy().astype(np.int64)
-        sel = fraction_subset(pool, ge[pool], min(1.0, cfg["extra_n"] / len(pool)), 2000 + 10 * cfg["seed"] + fold)
-        rv = fraction_subset(rval, ge[rval], min(1.0, cfg["extra_val_max"] / len(rval)), 3000 + fold)
-        Xtr = D.StackedArrays(X, Xe)                          # APTOS indices unchanged, EyePACS after
-        tr_fit = np.concatenate([tr_idx, len(X) + sel])
-        y_fit = np.concatenate([y_tr, ge[sel]])
-        extra_val = (Xe, rv, ge[rv])
-        extra_info = {"n_extra_train": int(len(sel)), "extra_grades": np.bincount(ge[sel], minlength=5).tolist(),
-                      "n_extra_val": int(len(rv)), "extra_val_grades": np.bincount(ge[rv], minlength=5).tolist()}
-        print(f"  mixed training: + {len(sel)} EyePACS {extra_info['extra_grades']} | rval {len(rv)}")
+    # 2. add the EyePACS images
+    X_fit, idx_fit, y_fit, extra_val, extra_info = add_eyepacs(cfg, X, tr_idx, y_tr, fold)
 
-    cand, models, hist = cfg["candidate"], {}, {}
-    if cand == "A":
-        models["stage1"], hist["stage1"] = train_one("sigmoid", X, tr_idx, (y_tr > 0).astype(int),
-                                                     va_idx, (y_va > 0).astype(int), cfg, 2)
-        tr2, va2 = tr_idx[y_tr > 0], va_idx[y_va > 0]
-        models["stage2"], hist["stage2"] = train_one("softmax4", X, tr2, grade[tr2] - 1,
-                                                     va2, grade[va2] - 1, cfg, 4)
-    elif cand == "B":
-        models["model"], hist["model"] = train_one("softmax5", Xtr, tr_fit, y_fit, va_idx, y_va, cfg, 5, extra_val)
-    elif cand == "C":
-        models["model"], hist["model"] = train_one("regression", X, tr_idx, y_tr, va_idx, y_va, cfg, 5)
-    else:
-        raise ValueError(cand)
+    # 3. train
+    model, history = train_one("softmax5", X_fit, idx_fit, y_fit, va_idx, y_va, cfg, 5, extra_val)
 
-    def predict(idx):
-        if cand == "A":
-            return {"p1": D.predict_memmap(models["stage1"], X, idx, tta=cfg["tta"]).ravel(),
-                    "p2": D.predict_memmap(models["stage2"], X, idx, tta=cfg["tta"])}
-        out = D.predict_memmap(models["model"], X, idx, tta=cfg["tta"])
-        return {"probs5": out} if cand == "B" else {"score": out.ravel()}
-
+    # 4. predictions and scores for the left-out fold
     report = None
-    if len(va_idx):
-        res = summarize_predictions(cand, y_va, predict(va_idx), cfg["cascade_threshold"])
+    if len(va_idx) > 0:
+        res = summarize_predictions(y_va, D.predict_memmap(model, X, va_idx))
         np.savez_compressed(os.path.join(out_dir, "oof_preds.npz"), id_code=meta.id_code.to_numpy().astype(str)[va_idx],
-                            fold=fold, seed=cfg["seed"], candidate=cand, **res)
+                            fold=fold, seed=cfg["seed"], candidate=cfg["candidate"], **res)
         report = M.full_report(res["y_true"], res["pred"], res["score_dr"], res["score_ref"], n_boot=200)
 
-    test_report = None
-    if cfg["predict_test"]:
-        te_idx = D.test_indices(meta)
-        tres = summarize_predictions(cand, grade[te_idx], predict(te_idx), cfg["cascade_threshold"])
-        np.savez_compressed(os.path.join(out_dir, "test_preds.npz"), id_code=meta.id_code.to_numpy().astype(str)[te_idx],
-                            fold=fold, seed=cfg["seed"], candidate=cand, **tres)
-        test_report = M.full_report(tres["y_true"], tres["pred"], tres["score_dr"], tres["score_ref"])
+    dev_report = score_eyepacs_dev(model, out_dir) if cfg.get("eval_eyepacs_dev") else None
 
-    dev_report = None
-    if cfg.get("eval_eyepacs_dev"):
-        assert cand == "B"
-        Xd, md = D.load_eyepacs("dev")
-        okd = np.where(md.ok.to_numpy().astype(bool))[0]
-        pd_ = D.predict_memmap(models["model"], Xd, okd)
-        yd = md.grade.to_numpy().astype(np.int64)[okd]
-        np.savez_compressed(os.path.join(out_dir, "eyepacs_dev_preds.npz"), stem=md.stem.to_numpy().astype(str)[okd],
-                            patient=md.patient.to_numpy().astype(str)[okd], y=yd, probs5=pd_)
-        dev_report = M.full_report(yd, pd_.argmax(1), 1.0 - pd_[:, 0], pd_[:, 2:].sum(1), n_boot=200)
-        print(f"  EyePACS dev: QWK {dev_report['qwk']:.4f}  referable sens/spec "
-              f"{dev_report['referable_sens']:.3f}/{dev_report['referable_spec']:.3f}")
-
+    # 5. save the model and a record of the run
     if cfg["save_model"]:
-        for name, m in models.items():
-            m.save(os.path.join(out_dir, f"{rid}_{name}.keras"))
-
-    gpus = tf.config.list_physical_devices("GPU")
+        model.save(os.path.join(out_dir, f"{rid}_model.keras"))
     record = {
-        "run_id": rid, "candidate": cand, "fold": fold, "seed": cfg["seed"],
-        "img_size": cfg["img_size"], "quick_test": cfg["quick_test"], "tta": cfg["tta"],
+        "run_id": rid, "candidate": cfg["candidate"], "fold": fold, "seed": cfg["seed"],
+        "img_size": cfg["img_size"], "quick_test": cfg["quick_test"], "tta": False,
         "config": cfg, "code_version": _code_version(),
         "data": {"n_train": int(len(tr_idx)), "n_val": int(len(va_idx)),
                  "meta_rows": int(len(meta)), "split_counts": meta.split.value_counts().to_dict()},
-        "metrics": report, "test_metrics": test_report, "history": hist,
+        "metrics": report, "test_metrics": None, "history": {"model": history},
         "extra_data": extra_info, "eyepacs_dev_metrics": dev_report,
-        "env": {"tf": tf.__version__, "python": platform.python_version(), "gpus": [g.name for g in gpus]},
-        "duration_s": round(time.time() - t0, 1),
+        "env": {"tf": tf.__version__, "python": platform.python_version(),
+                "gpus": [gpu.name for gpu in tf.config.list_physical_devices("GPU")]},
+        "duration_s": round(time.time() - start_time, 1),
     }
-    # the full-pool model has no fold-val metrics -> separate file so report.py's CV tables stay clean
+    # the all-data model has no fold scores: a separate file name keeps the cross-validation tables clean
     with open(os.path.join(out_dir, "run.json" if fold >= 0 else "full_run.json"), "w") as f:
         json.dump(record, f, indent=2, default=float)
     if report:
@@ -381,9 +346,13 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
 
 
 def main(overrides: dict | None = None):
-    import tensorflow as tf
-
+    """Train every fold in cfg["folds"]. overrides change the DEFAULTS above."""
     cfg = {**DEFAULTS, **(overrides or {})}
+    if cfg["extra_data"] != "eyepacs" or cfg["candidate"] != "B":
+        raise ValueError("this script trains only the final recipe (model B with EyePACS mixed training); "
+                         "the other experiments are in archive/experiments/")
+
+    import tensorflow as tf
     if cfg["mixed_precision"] and tf.config.list_physical_devices("GPU"):
         tf.keras.mixed_precision.set_global_policy("mixed_float16")
     X, meta = D.load(cfg["data_dir"])
@@ -395,7 +364,7 @@ def main(overrides: dict | None = None):
 
 if __name__ == "__main__":
     import argparse
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--config", help="JSON file with overrides of DEFAULTS")
-    a = ap.parse_args()
-    main(json.load(open(a.config)) if a.config else None)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", help="JSON file with changes to DEFAULTS")
+    args = parser.parse_args()
+    main(json.load(open(args.config)) if args.config else None)

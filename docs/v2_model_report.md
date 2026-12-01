@@ -90,7 +90,7 @@ Commit IDs quoted here refer to the development history (tag `v2-dev-history` in
 **Team files not modified** by the v2 work: `src/retinograde_inference.py` and the v1 scripts `stage1_binary_train.py`, `stage2_severity_cascade.py`, `eyepacs_pretrain_stage2.py`, `eyepacs_prepare.py` (since 2026-11-22 these four are in `archive/v1/scripts/`, together with the v1 model file; the team notebooks are in `notebooks/exploration/`).
 
 **New or extended:**
-- `src/training/train.py` (generic trainer: candidates A/B/C, folds, seeds, 384px, mixed APTOS+EyePACS, full-pool mode) and `src/training/predict.py` (re-scoring, TTA).
+- `src/training/train.py` (the final recipe: 5-class model, folds, 384px, mixed APTOS+EyePACS, full-pool mode). The generic trainer used for all experiments (candidates A/B/C) and `predict.py` (re-scoring, TTA) are in `archive/experiments/`.
 - `src/data/aptos_v2.py` (v2 data, augmentation, `StackedArrays`, `RG_DATA_ROOTS`) and `src/model_io.py` (safe model loading).
 - `src/evaluation/`: metrics, report, and one script per experiment, each runnable on CPU from the saved predictions.
 - `src/explain/gradcam.py`: Grad-CAM for model B (written; not yet run on the final model).

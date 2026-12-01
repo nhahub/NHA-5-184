@@ -1,13 +1,20 @@
 """
-APTOS v2 data access (built by the Kaggle kernel `rg-data-v2`).
+Reading the prepared training images and feeding them to the model.
 
-Files (kernel output, stay on Kaggle - never downloaded):
-  aptos_v2_u8.npy   (N, S, S, 3) uint8 - preprocess_rgb() output *before* the /255 step,
-                    so storing uint8 is lossless w.r.t. the frozen preprocessing contract.
-  aptos_v2_meta.csv one row per image (same order): id_code, grade, dup_group, split, fold
-                    split in {"train", "test", "dropped"}; fold in 0..4 for split=="train" else -1.
+The images were prepared once on Kaggle (kernel rg-data-v2) and stay there (never downloaded):
+    aptos_v2_u8.npy     all images, (N, S, S, 3) uint8 = preprocess_rgb output * 255, stored without loss
+    aptos_v2_meta.csv   one row per image, same order: id_code, grade, dup_group, split, fold
+                        split: "train", "test" or "dropped"; fold 0..4 for training images, else -1
+EyePACS images come in the same format (eyepacs_rest_u8.npy, eyepacs_dev_u8.npy, from rg-eyepacs-data).
+The model gets the images as float32 0..255 (EfficientNet rescales them itself).
 
-Models consume 0-255 float32 (EfficientNet normalizes internally) - same contract as v1.
+Main functions:
+    load / load_eyepacs     open the image arrays without loading them into memory (memory-mapped)
+    fold_indices            which images train and which check, for one cross-validation fold
+    check_splits            guard: copies of the same photo never end up in two different parts
+    augment_batch           random flips, turns and small brightness changes, inside the retina only
+    make_dataset            tf.data pipeline that reads the images batch by batch
+    predict_memmap          model predictions for many images, batch by batch
 """
 from __future__ import annotations
 
@@ -19,7 +26,7 @@ import pandas as pd
 IMAGES_FILE = "aptos_v2_u8.npy"
 META_FILE = "aptos_v2_meta.csv"
 KAGGLE_ROOTS = ("/kaggle/input", "/kaggle/working")
-BACKGROUND_MAX = 12.0   # pixels with max channel <= this are treated as background (rg-recon reports the real level)
+BACKGROUND_MAX = 12.0   # a pixel whose brightest channel is <= 12 is background (black around the eye)
 
 
 # ----------------------------------------------------------------------------- locating inputs
@@ -78,21 +85,27 @@ def test_indices(meta: pd.DataFrame):
 
 # ----------------------------------------------------------------------------- augmentation (numpy, seeded)
 def augment_batch(imgs: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """imgs float32 0-255 (B,S,S,3). Dihedral flips/rotations + mild brightness/contrast applied
-    *inside the retina only* (v1 lifted the black background to ~10 - see recon finding 11)."""
+    """(B, S, S, 3) float32 images 0..255 -> randomly changed copies, for training.
+
+    Each image: flipped left-right (half the time), flipped up-down (half the time), turned by a random
+    multiple of 90 degrees, then contrast x 0.9..1.1 and brightness -10..+10. The background stays
+    black: the brightness change is applied inside the retina only (the v1 code lifted it to ~10).
+    """
     out = np.empty_like(imgs)
     for j in range(len(imgs)):
-        im = imgs[j]
-        # CLAHE lifts pure-black background to a few units, so use a small threshold
-        background = im.max(axis=-1, keepdims=True) <= BACKGROUND_MAX
-        if rng.random() < 0.5:
-            im = im[:, ::-1]; background = background[:, ::-1]
-        if rng.random() < 0.5:
-            im = im[::-1, :]; background = background[::-1, :]
-        k = int(rng.integers(4))
-        im, background = np.rot90(im, k), np.rot90(background, k)
-        im = im * rng.uniform(0.9, 1.1) + rng.uniform(-10, 10)
-        out[j] = np.where(background, 0.0, np.clip(im, 0, 255))
+        img = imgs[j]
+        background = img.max(axis=-1, keepdims=True) <= BACKGROUND_MAX
+        if rng.random() < 0.5:                                  # left-right flip (image and its background)
+            img = img[:, ::-1]
+            background = background[:, ::-1]
+        if rng.random() < 0.5:                                  # up-down flip
+            img = img[::-1, :]
+            background = background[::-1, :]
+        turns = int(rng.integers(4))                            # 0, 90, 180 or 270 degrees
+        img = np.rot90(img, turns)
+        background = np.rot90(background, turns)
+        img = img * rng.uniform(0.9, 1.1) + rng.uniform(-10, 10)  # contrast, then brightness
+        out[j] = np.where(background, 0.0, np.clip(img, 0, 255))
     return out
 
 

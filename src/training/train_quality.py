@@ -1,13 +1,21 @@
 """
-Train the image-quality gate (EyeQ labels, EfficientNetB0 at 224px, 3 classes). Runs on a Kaggle GPU.
+Training the image-quality gate (Good / Usable / Reject, EyeQ labels). Runs on a Kaggle GPU.
 
-Data (kernel rg-quality-data): quality_u8.npy + quality_meta.csv (stem, patient, quality, dr_grade, split)
-  qtrain / qval : "rest" EyePACS patients (epoch selection on qval only)
-  qtest         : EyePACS DEV patients - scored once per seed at the end, nothing is chosen on them
-  The EyePACS held-out TEST patients are not in the file at all.
+The recipe:
+    model     EfficientNetB0 (ImageNet weights) -> average pooling -> dropout 0.3 -> 3-class softmax, 224 x 224
+    data      quality_u8.npy + quality_meta.csv from the rg-quality-data kernel, split by patient:
+                qtrain  EyePACS "rest" patients, to learn from
+                qval    EyePACS "rest" patients, to pick the best epoch
+                qtest   EyePACS dev patients, scored once at the end (nothing is chosen on them)
+              The EyePACS held-out TEST patients are not in the file at all.
+    phase 1   2 epochs, backbone frozen, learning rate 1e-3
+    phase 2   up to 10 epochs, whole backbone, learning rate 1e-4 falling along a cosine curve
+    best epoch the epoch with the best macro-F1 on qval
+    augment   flips and quarter turns only: changing brightness or contrast would change the very
+              thing the labels describe
+    seeds     42, 7 and 1234 (to see the spread); the app uses seed 42, chosen beforehand
 
-Augmentation is geometric only (flips, 90-degree turns): changing brightness or contrast would change the
-very property the labels describe. The deployed model is seed 42, fixed beforehand.
+How it was run:  main()   (kernel rg-quality-train)
 """
 from __future__ import annotations
 
@@ -18,9 +26,9 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import train as T                                    # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # the src folder
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                       # the training folder
+import train as T                                    # noqa: E402   (shared model-building helpers)
 from data import aptos_v2 as D                       # noqa: E402
 from evaluation import quality_metrics as Q          # noqa: E402
 
@@ -28,94 +36,113 @@ DEFAULTS = dict(seeds=[42, 7, 1234], batch=64, epochs_head=2, epochs_ft=10, lr_h
                 class_weight_power=0.5, patience=4, out_dir="/kaggle/working/runs", quick_test=False)
 
 
-def augment(x, rng):
-    """(N,S,S,3) uint8 -> random flips / quarter turns, same for every channel."""
-    out = np.empty_like(x)
-    for i, im in enumerate(x):
-        im = np.rot90(im, int(rng.integers(4)))
-        out[i] = im[:, ::-1] if rng.random() < 0.5 else im
+def augment(images, rng):
+    """(N, S, S, 3) uint8 -> each image turned by a random multiple of 90 degrees, and flipped half the time."""
+    out = np.empty_like(images)
+    for i, img in enumerate(images):
+        img = np.rot90(img, int(rng.integers(4)))
+        out[i] = img[:, ::-1] if rng.random() < 0.5 else img
     return out
 
 
 def dataset(X, idx, y, w, batch, seed, training):
+    """A tf.data pipeline that reads the images from the stored array batch by batch."""
     import tensorflow as tf
     rng = np.random.default_rng(seed)
     ds = tf.data.Dataset.from_tensor_slices((idx.astype(np.int64), y.astype(np.int32), w.astype(np.float32)))
     if training:
         ds = ds.shuffle(len(idx), seed=seed, reshuffle_each_iteration=True)
-    S = X.shape[1]
+    size = X.shape[1]
 
-    def load(i):
-        o = np.argsort(i)
-        b = np.empty((len(i), S, S, 3), np.uint8)
-        b[o] = X[np.sort(i)]
-        return (augment(b, rng) if training else b).astype(np.float32)
+    def load(batch_idx):
+        order = np.argsort(batch_idx)
+        images = np.empty((len(batch_idx), size, size, 3), np.uint8)
+        images[order] = X[np.sort(batch_idx)]                # sorted reads are faster on a memory-mapped file
+        if training:
+            images = augment(images, rng)
+        return images.astype(np.float32)
 
-    def f(i, yy, ww):
-        im = tf.numpy_function(load, [i], tf.float32)
-        im.set_shape([None, S, S, 3])
-        return im, yy, ww
+    def to_tensors(batch_idx, labels, weights):
+        images = tf.numpy_function(load, [batch_idx], tf.float32)
+        images.set_shape([None, size, size, 3])
+        return images, labels, weights
 
-    return ds.batch(batch).map(f, num_parallel_calls=1).prefetch(2)
+    return ds.batch(batch).map(to_tensors, num_parallel_calls=1).prefetch(2)
 
 
 def run_seed(cfg, X, meta, seed):
+    """Train one quality model with one seed; save it with its predictions and scores."""
     import tensorflow as tf
-    t0 = time.time()
+    start_time = time.time()
     T.set_seeds(seed)
-    q = meta.quality.to_numpy().astype(int)
-    ix = {s: np.flatnonzero((meta.split == s).to_numpy()) for s in ("qtrain", "qval", "qtest")}
+    quality = meta.quality.to_numpy().astype(int)
+    idx = {part: np.flatnonzero((meta.split == part).to_numpy()) for part in ("qtrain", "qval", "qtest")}
     if cfg["quick_test"]:
-        ix = {s: v[:: max(1, len(v) // 200)] for s, v in ix.items()}
-    model, base = T.build_model("softmax3", X.shape[1], cfg["dropout"])
-    w = T.balanced_sample_weights(q[ix["qtrain"]], cfg["class_weight_power"], 3)
-    ds = dataset(X, ix["qtrain"], q[ix["qtrain"]], w, cfg["batch"], seed, True)
-    log, best = [], {"score": -1.0, "weights": None, "wait": 0}
+        idx = {part: v[::max(1, len(v) // 200)] for part, v in idx.items()}
 
-    class Keep(tf.keras.callbacks.Callback):
+    model, backbone = T.build_model("softmax3", X.shape[1], cfg["dropout"])
+    weights = T.balanced_sample_weights(quality[idx["qtrain"]], cfg["class_weight_power"], 3)
+    train_ds = dataset(X, idx["qtrain"], quality[idx["qtrain"]], weights, cfg["batch"], seed, True)
+    log = []
+    best = {"score": -1.0, "weights": None, "wait": 0}
+
+    class KeepBest(tf.keras.callbacks.Callback):
+        """After every epoch: macro-F1 on qval; remember the best weights; stop when it stops improving."""
+
         def on_epoch_end(self, epoch, logs=None):
-            p = D.predict_memmap(self.model, X, ix["qval"])
-            s = Q.macro_f1(q[ix["qval"]], p.argmax(1))
-            log.append({"phase": self.phase, "epoch": epoch, "qval_macro_f1": s, "loss": float(logs["loss"])})
-            print(f"  [{self.phase}] epoch {epoch}: qval macro-F1 {s:.4f}")
-            if s > best["score"] + 1e-4:
-                best.update(score=s, weights=self.model.get_weights(), wait=0)
+            probs = D.predict_memmap(self.model, X, idx["qval"])
+            score = Q.macro_f1(quality[idx["qval"]], probs.argmax(1))
+            log.append({"phase": self.phase, "epoch": epoch, "qval_macro_f1": score, "loss": float(logs["loss"])})
+            print(f"  [{self.phase}] epoch {epoch}: qval macro-F1 {score:.4f}")
+            if score > best["score"] + 1e-4:
+                best.update(score=score, weights=self.model.get_weights(), wait=0)
             else:
                 best["wait"] += 1
                 if best["wait"] >= cfg["patience"]:
                     self.model.stop_training = True
 
-    cb = Keep()
-    for phase, lr, ep in (("head", cfg["lr_head"], cfg["epochs_head"]), ("finetune", None, cfg["epochs_ft"])):
-        cb.phase, best["wait"] = phase, 0
-        if phase == "finetune":
-            T._unfreeze(base, -1)
-            lr = tf.keras.optimizers.schedules.CosineDecay(cfg["lr_ft"], int(np.ceil(len(ix["qtrain"]) / cfg["batch"])) * ep)
-        T._compile(model, "softmax3", lr)
-        model.fit(ds, epochs=1 if cfg["quick_test"] else ep, callbacks=[cb], verbose=2)
+    keeper = KeepBest()
+
+    # phase 1: only the new last layer learns
+    keeper.phase = "head"
+    best["wait"] = 0
+    T._compile(model, "softmax3", cfg["lr_head"])
+    model.fit(train_ds, epochs=1 if cfg["quick_test"] else cfg["epochs_head"], callbacks=[keeper], verbose=2)
+
+    # phase 2: the whole backbone learns too, with a learning rate falling along a cosine curve
+    keeper.phase = "finetune"
+    best["wait"] = 0
+    T._unfreeze(backbone, -1)
+    steps = int(np.ceil(len(idx["qtrain"]) / cfg["batch"])) * cfg["epochs_ft"]
+    T._compile(model, "softmax3", tf.keras.optimizers.schedules.CosineDecay(cfg["lr_ft"], steps))
+    model.fit(train_ds, epochs=1 if cfg["quick_test"] else cfg["epochs_ft"], callbacks=[keeper], verbose=2)
     model.set_weights(best["weights"])
 
-    out = os.path.join(cfg["out_dir"], f"quality_s{seed}")
-    os.makedirs(out, exist_ok=True)
-    rec = {"run_id": f"quality_s{seed}", "seed": seed, "config": cfg, "code_version": T._code_version(),
-           "n": {s: int(len(v)) for s, v in ix.items()}, "epochs": log, "best_qval_macro_f1": best["score"]}
-    for s in ("qval", "qtest"):
-        p = D.predict_memmap(model, X, ix[s])
-        np.savez_compressed(os.path.join(out, f"{s}_preds.npz"), stem=meta.stem.to_numpy().astype(str)[ix[s]],
-                            patient=meta.patient.to_numpy().astype(str)[ix[s]], y=q[ix[s]], probs3=p,
-                            dr_grade=meta.dr_grade.to_numpy().astype(int)[ix[s]])
-        rec[s] = Q.report(q[ix[s]], p)
-    model.save(os.path.join(out, f"quality_b0_224_s{seed}.keras"), include_optimizer=False)
-    rec["duration_s"] = round(time.time() - t0, 1)
-    with open(os.path.join(out, "quality_run.json"), "w") as f:
-        json.dump(rec, f, indent=1, default=float)
-    print(f"=== seed {seed}: qval F1 {best['score']:.4f} | qtest {rec['qtest']['accuracy']:.4f} acc, "
-          f"{rec['qtest']['macro_f1']:.4f} F1 ({rec['duration_s']:.0f}s)")
+    # predictions, scores and the model file
+    out_dir = os.path.join(cfg["out_dir"], f"quality_s{seed}")
+    os.makedirs(out_dir, exist_ok=True)
+    record = {"run_id": f"quality_s{seed}", "seed": seed, "config": cfg, "code_version": T._code_version(),
+              "n": {part: int(len(v)) for part, v in idx.items()}, "epochs": log, "best_qval_macro_f1": best["score"]}
+    for part in ("qval", "qtest"):
+        probs = D.predict_memmap(model, X, idx[part])
+        np.savez_compressed(os.path.join(out_dir, f"{part}_preds.npz"),
+                            stem=meta.stem.to_numpy().astype(str)[idx[part]],
+                            patient=meta.patient.to_numpy().astype(str)[idx[part]],
+                            y=quality[idx[part]], probs3=probs,
+                            dr_grade=meta.dr_grade.to_numpy().astype(int)[idx[part]])
+        record[part] = Q.report(quality[idx[part]], probs)
+    model.save(os.path.join(out_dir, f"quality_b0_224_s{seed}.keras"), include_optimizer=False)
+    record["duration_s"] = round(time.time() - start_time, 1)
+    with open(os.path.join(out_dir, "quality_run.json"), "w") as f:
+        json.dump(record, f, indent=1, default=float)
+    print(f"=== seed {seed}: qval F1 {best['score']:.4f} | qtest {record['qtest']['accuracy']:.4f} acc, "
+          f"{record['qtest']['macro_f1']:.4f} F1 ({record['duration_s']:.0f}s)")
     tf.keras.backend.clear_session()
-    return rec
+    return record
 
 
 def main(overrides=None):
+    """Train one model per seed in cfg["seeds"]."""
     import pandas as pd
     import tensorflow as tf
     cfg = {**DEFAULTS, **(overrides or {})}
@@ -124,8 +151,10 @@ def main(overrides=None):
     path = D.find_file("quality_u8.npy")
     X = np.load(path, mmap_mode="r")
     meta = pd.read_csv(os.path.join(os.path.dirname(path), "quality_meta.csv"), dtype={"patient": str})
+
+    # guards: the three parts exist, and no patient is in two parts
     assert len(X) == len(meta) and set(meta.split) == {"qtrain", "qval", "qtest"}
     for a, b in (("qtrain", "qval"), ("qtrain", "qtest"), ("qval", "qtest")):
         assert not set(meta.patient[meta.split == a]) & set(meta.patient[meta.split == b]), (a, b)
     print("TF", tf.__version__, "|", meta.split.value_counts().to_dict())
-    return [run_seed(cfg, X, meta, s) for s in cfg["seeds"]]
+    return [run_seed(cfg, X, meta, seed) for seed in cfg["seeds"]]

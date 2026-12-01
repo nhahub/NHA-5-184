@@ -37,8 +37,8 @@ Full report: [`docs/v2_model_report.md`](docs/v2_model_report.md) · all experim
 src/                         ← model v2 pipeline
   retinograde_inference.py   inference API (RetinoGrade class; preprocess_rgb = the frozen preprocessing contract)
   data/aptos_v2.py           v2 data access, augmentation, batched prediction
-  training/train.py          trainer (5-class model, folds, seeds, 384px, APTOS + EyePACS, full-pool final model)
-  training/predict.py        re-scoring saved models
+  training/train.py          the final model's training recipe (5-class model, 384px, APTOS + EyePACS)
+  training/train_quality.py  training of the image-quality gate
   evaluation/                metrics (QWK, sensitivity/specificity, AUC, bootstrap CIs) + one script per experiment
   explain/gradcam.py         Grad-CAM for the nested EfficientNet, lesion-overlap validation
   model_io.py                how to load trained models safely

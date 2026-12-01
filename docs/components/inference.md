@@ -12,7 +12,7 @@ from retinograde_inference import RetinoGrade
 rg = RetinoGrade()                       # needs TensorFlow 2.21 (requirements.txt)
 r = rg.predict("eye.png")                # path | bytes | uploaded file | RGB uint8 array
 ```
-v1 (old cascade, 224px) is for comparison only: `RetinoGrade(version="v1", stage1_path=..., stage2_path=...)`.
+Only model v2 is loaded. (The old v1 cascade was removed from this file on 2026-12-01; it is described in `archive/`.)
 
 ## What it returns
 All keys of v1 are kept. v2 is one 5-class model without stages, so the v1 keys are *derived*:
