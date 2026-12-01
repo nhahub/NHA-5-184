@@ -1,6 +1,8 @@
 # Running jobs on Kaggle
 
-**In short:** the laptop only edits code and sends jobs. All data processing and training runs on Kaggle as private "kernels" (scripts). We download only the small result files (JSON/CSV/NPZ). Images, arrays and models stay on Kaggle.
+**In short:** each job in `kernels/` is a notebook: its code cells run on Kaggle, and its last section shows the
+saved results of the Kaggle runs, so it can be read without running anything (`rg_latency.py` stays a script:
+it times itself in separate processes). The laptop only edits code and sends jobs. All data processing and training runs on Kaggle as private "kernels" (scripts). We download only the small result files (JSON/CSV/NPZ). Images, arrays and models stay on Kaggle.
 
 ## One-time setup
 1. `pip install -r requirements-local.txt` (no TensorFlow needed locally).

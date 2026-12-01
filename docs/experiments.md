@@ -63,7 +63,7 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
   - **Conclusion:** C's higher sensitivity in the argmax/cut-point table is **only a more lenient operating point** (C's ≥2 cut at 1.5 sits lower on its ROC than B's argmax). It is **not a ranking gain**. At equal specificity, B is as good or better on both tasks. Using B's expected grade instead of P(≥k) gives the same conclusion.
   - **Implication:** referable and sight-threatening flags should come from a dedicated threshold on a continuous score, set for a target specificity (cross-fitted on OOF), not from the grade decision.
   - **Decision (user, 2026-11-19): switch the leading candidate from C to B.**
-- **2026-11-19 · Any DR (grade ≥ 1): A's Stage 1 vs B's 1 − P(grade 0) (CPU, OOF; `python experiments/any_dr.py`).** 2,879 images, 1,443 with DR. Paired on seed 42, the only seed A has:
+- **2026-11-19 · Any DR (grade ≥ 1): A's Stage 1 vs B's 1 − P(grade 0) (CPU, OOF; `experiments/any_dr.ipynb (run all cells)`).** 2,879 images, 1,443 with DR. Paired on seed 42, the only seed A has:
   - **AUC:** A 0.9973 vs B 0.9969; B − A −0.0004 [−0.0013, +0.0005].
   - **Sensitivity at specificity 0.95:** B − A +0.002 [−0.003, +0.007]. At specificity 0.90: +0.002 [0.000, +0.005].
   - **Other seeds:** B seeds 7 / 1234 give AUC 0.9973 / 0.9956.
@@ -75,14 +75,14 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
   - **Sensitivity:** ≥3 at specificity 0.95 +0.059 [−0.026, +0.144]; ≥3 at specificity 0.90 +0.043 (not significant).
   - **Seed noise at 224px on the same folds:** QWK −0.000 / +0.012.
   - **Status:** meets the agreed pilot threshold (≈ +0.01 QWK). The full run is on hold pending the headroom check.
-- **2026-11-20 · Headroom 1: near-duplicates across folds (`rg-headroom`, CPU; `python experiments/dup_cv.py --cos 0.97 --corr 1.01`).** Training pool only (2,879 images).
+- **2026-11-20 · Headroom 1: near-duplicates across folds (`rg-headroom`, CPU; `experiments/dup_cv.ipynb (run all cells)`).** Training pool only (2,879 images).
   - **Method:** pHash (min over 8 flips/rotations), ImageNet-B0 embedding cosine (original and h-flip) and 64×64 correlation on 160k candidate pairs.
   - **Which measure works:** only the embedding cosine separates real matches. pHash ≤ 6 and correlation ≥ 0.95 match thousands of different healthy eyes. Pair galleries (`docs/figures_private/`, not committed) show same-eye retakes only at cosine ≥ 0.97; 0.93–0.965 pairs are different eyes.
   - **Exact duplicates:** cosine ≈ 1.0, 92 pairs, all inside rg-recon groups and all within one fold, so the grouped split works.
   - **Cross-fold near-duplicates:** 5 pairs (10 images; 1 label conflict). Removing them changes no metric at the third decimal (B QWK 0.895 → 0.895, AUC ≥3 0.949 → 0.949).
   - **Label noise:** 28 of 98 duplicate pairs carry different grades for the same image.
   - **Verdict:** no leakage; the CV numbers stand.
-- **2026-11-20 · Headroom 2: B error analysis (OOF, 3-seed average; `python experiments/error_analysis.py`).**
+- **2026-11-20 · Headroom 2: B error analysis (OOF, 3-seed average; `experiments/error_analysis.ipynb (run all cells)`).**
   - **Overall:** QWK 0.893, accuracy 0.820, 518 errors. **75% are adjacent** (|d| = 1); 130 are far (|d| ≥ 2).
   - **Main confusions:** 2→1 (91), 1→2 (81), 2→3 (77), 4→2 (56), 3→2 (39).
   - **Recall:** grade 0 0.99 · 1 0.64 · 2 0.72 · 3 0.53 · 4 0.53.
@@ -106,7 +106,7 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
   - **Impact:** the first `rg-eyepacs-dev` run used it and was discarded; nothing else was affected. Training, OOF, TTA and the learning curve all use the saved models directly.
   - **Fix:** load the saved model as-is (`DR_Classification/model_io.py`). It reproduces the GPU predictions on CPU and is only ~15% slower than the float32 path would have been.
   - **Rule:** any change to model loading must be checked against stored predictions on **real** images.
-- **2026-11-20 · Headroom 3: learning curve (`rg-train-b-lc`, B 224px seed 42, folds 0–1, ~0.5 GPU-h; `python experiments/learning_curve.py`).** Nested, class-stratified 25/50/75% subsets of each fold's training images; the validation folds stay complete (1,142 images).
+- **2026-11-20 · Headroom 3: learning curve (`rg-train-b-lc`, B 224px seed 42, folds 0–1, ~0.5 GPU-h; `experiments/learning_curve.ipynb (run all cells)`).** Nested, class-stratified 25/50/75% subsets of each fold's training images; the validation folds stay complete (1,142 images).
   - **QWK:** 0.862 / 0.890 / 0.895 / 0.892 at 25/50/75/100%.
   - **AUC ≥3:** 0.930 / 0.948 / 0.949 / 0.949.
   - **Paired steps:** 25→50% QWK +0.028 [+0.011, +0.046], AUC ≥3 +0.018. 50→75% QWK +0.006 [−0.008, +0.020]. 75→100% QWK −0.004 [−0.017, +0.010], AUC ≥3 −0.000. Sensitivity ≥3 at specificity 0.95 is flat within ±0.09 CIs.
@@ -135,12 +135,12 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
     - Together with the error analysis (APTOS resolution tracks grade: 8% → 77% grade ≥2 across resolution quartiles), the most likely explanation is a **source/camera shortcut**: in APTOS, healthy and diseased eyes partly come from different clinics or cameras. Part of the gap is also EyePACS label noise and the subtlety of grade 1.
     - Severe disease (G3/G4) transfers reasonably (AUC 0.89–0.96); mild and moderate DR does not.
     - **The APTOS CV numbers overstate real-world performance**, especially for grades 1–2. This is the largest remaining headroom, far larger than anything tuned so far.
-- **2026-11-21 · E decided: B at 384px, full 5-fold × 3 seeds (`rg-train-384-b-*`; `python experiments/compare_size.py`).** Seed-42 folds 0–1 were reused from the pilot (identical training code; later code versions only added opt-in options).
+- **2026-11-21 · E decided: B at 384px, full 5-fold × 3 seeds (`rg-train-384-b-*`; `experiments/compare_size.ipynb (run all cells)`).** Seed-42 folds 0–1 were reused from the pilot (identical training code; later code versions only added opt-in options).
   - **384 vs 224:** QWK 0.911 ± 0.001 vs 0.895 ± 0.002, Δ +0.016 [+0.009, +0.023]; 384 is better in 13/15 seed×fold pairs.
   - **Other metrics:** accuracy +0.010; AUC ≥2 +0.003 [+0.001, +0.005]; AUC ≥3 +0.006 [+0.002, +0.011]; sensitivity ≥3 at specificity 0.95 0.714 → 0.742 (n.s.).
   - **Pre-registered rule** (ΔQWK ≥ +0.01 and AUC ≥3 not worse): **ADOPT 384.**
   - **Cost:** CPU latency +20% (655 vs 544 ms per image).
-- **2026-11-21 · Mixed-training pilot (`rg-train-mix-b-pilot`, B 384 seed 42 folds 0–1, APTOS fold-train + 8,000 EyePACS rest images; `python experiments/compare_mix.py`).**
+- **2026-11-21 · Mixed-training pilot (`rg-train-mix-b-pilot`, B 384 seed 42 folds 0–1, APTOS fold-train + 8,000 EyePACS rest images; `experiments/compare_mix.ipynb (run all cells)`).**
   - **Setup:** epoch selection used 0.5 × QWK(APTOS fold-val) + 0.5 × QWK(EyePACS rval, 800 images). EyePACS dev patients were scored after training only. Paired against B 384 seed 42 APTOS-only on the same images:
   - **EyePACS dev** (3,532 images, 1,766 patients; CIs by patient):
     - AUC ≥2: 0.775 → **0.898**, +0.123 [+0.101, +0.147]
@@ -160,7 +160,7 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
   4. The one-shot test (~0.3 GPU-h).
   - **Expected total:** ~20.5 GPU-h.
   - **Test authorisation:** the user asked on 2026-11-20 to take the model to its best configuration and stop after the test evaluation. That is the authorisation for the one-shot test.
-- **2026-11-21 · Mixed training confirmed over 3 seeds (`rg-train-mix-b-s42`, `rg-train-mix-b-s7-s1234`, `rg-score-dev-b384`; `python experiments/compare_mix3.py`).** B 384, folds 0–1, seeds 7 / 42 / 1234, APTOS-only vs mixed, paired.
+- **2026-11-21 · Mixed training confirmed over 3 seeds (`rg-train-mix-b-s42`, `rg-train-mix-b-s7-s1234`, `rg-score-dev-b384`; `experiments/compare_mix3.ipynb (run all cells)`).** B 384, folds 0–1, seeds 7 / 42 / 1234, APTOS-only vs mixed, paired.
   - **EyePACS dev** (3,532 images; seed-averaged Δ, patient bootstrap):
     - AUC ≥2: **+0.117 [+0.095, +0.139]**; every seed improves, 0.775–0.789 → 0.898–0.903
     - AUC ≥1: +0.135 [+0.111, +0.159]
@@ -195,7 +195,7 @@ Decision rule: adopt a change only if it beats the noise (about ±0.03 QWK, mean
     - Grade 3 recall: 0.26–0.36.
     - The sight-threatening threshold set on EyePACS is lenient on APTOS and IDRiD: high sensitivity (0.91–0.96), specificity 0.70–0.76.
   - **Ensemble vs primary:** within CIs everywhere (EyePACS QWK 0.694 vs 0.669). The single primary model stays the deployable one.
-- **2026-11-19 · G = TTA + model averaging for B (`rg-predict-b-tta`, code 7f18cf6, ~5 min GPU).** The 15 saved B models re-scored their own fold-val images with 4 flip views. A 5-fold ensemble has no honest OOF score (each image was in training for 4 of the 5 models), so the 3 seed models of the same fold were averaged as the OOF stand-in (`python experiments/ensemble_gain.py`). Changes vs a single model without TTA (paired bootstrap):
+- **2026-11-19 · G = TTA + model averaging for B (`rg-predict-b-tta`, code 7f18cf6, ~5 min GPU).** The 15 saved B models re-scored their own fold-val images with 4 flip views. A 5-fold ensemble has no honest OOF score (each image was in training for 4 of the 5 models), so the 3 seed models of the same fold were averaged as the OOF stand-in (`experiments/ensemble_gain.ipynb (run all cells)`). Changes vs a single model without TTA (paired bootstrap):
   - **TTA alone:** QWK +0.001 (n.s.); AUC ≥2 +0.001; AUC ≥3 +0.001 (n.s.).
   - **3-model average alone:** QWK −0.002 (n.s.); AUC ≥2 +0.001; AUC ≥3 +0.003.
   - **Both:** QWK +0.005 [−0.001, +0.010]; AUC ≥2 +0.002; AUC ≥3 +0.003. Sensitivity ≥3 at specificity 0.95: 0.714 → 0.727.

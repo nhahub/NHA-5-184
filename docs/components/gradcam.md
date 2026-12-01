@@ -13,10 +13,10 @@ The EfficientNet backbone is nested inside the model, so the code takes the last
 
 ## How to run
 ```bash
-# everything below runs as a private Kaggle CPU job (kaggle/kernels/rg_gradcam.py, ~8 min)
+# everything below runs as a private Kaggle CPU job (kaggle/kernels/rg_gradcam.ipynb, ~8 min)
 python kaggle/make_kernel.py build rg-gradcam && python kaggle/make_kernel.py push rg-gradcam
 python kaggle/make_kernel.py pull rg-gradcam --gallery          # gallery -> docs/figures_private/ (gitignored)
-python Explainability/gradcam_idrid.py                          # tables below, from the per-image CSV
+Explainability/gradcam_idrid.ipynb (run all cells)
 ```
 
 ## Does the map depend on what the model learned? (sanity check)
@@ -63,7 +63,7 @@ With a 16-pixel tolerance (one Grad-CAM cell is 32 px; lesions then cover 47% of
 - **Corrected on 2026-11-22:** the first version of the retina mask spilled into the black corners of some images (75.8% of the square on average). It was replaced and the whole job was run again (`rg-gradcam`, code `8f15ccf`). The changes are small: enrichment 4.1× → 4.0×, chance level 4.6% → 4.8%, hottest pixel on a lesion unchanged at 32%. A second rerun (code `1e2ecd8`, for the sanity check) reproduced all IDRiD numbers exactly.
 
 ## Failure analysis
-Looked at the 81 images and at the numbers (`Explainability/gradcam_idrid.py`, plus the private galleries).
+Looked at the 81 images and at the numbers (`Explainability/gradcam_idrid.ipynb`, plus the private galleries).
 
 - **Real misses are rare.** With a 16-pixel tolerance, the hottest pixel of the referral map is away from every marked lesion in **3 of 81** images: IDRiD_24 (P(≥2) = 0.10), IDRiD_26 (grade 3, P(≥2) = 0.997: a genuine miss of the explanation), and IDRiD_29, which the model grades 0 although it has lesions (a *grading* error, so the map explains a healthy call).
 - **A strict hit (0 tolerance) fails mostly for a technical reason:** lesions are a few pixels wide while one Grad-CAM cell is 32 px, so a peak that sits *next to* a lesion counts as a miss. The "worst by energy" pictures include maps that clearly sit on the lesion cluster (IDRiD_12, IDRiD_38, IDRiD_44).

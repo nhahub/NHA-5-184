@@ -44,6 +44,12 @@ def load_runs(runs_dir: str):
     return runs
 
 
+def key_order(item):
+    """Sort order for {group key: ...} items. One key part is True/False (TTA) or a text label
+    ("p50", "+eyepacs"), which Python cannot compare directly: text labels sort after True/False."""
+    return tuple((1, v) if isinstance(v, str) else (0, v) for v in item[0])
+
+
 def load_oof_groups(runs):
     """-> {(cand, seed, img, tta, quick): {fold: npz-dict}}"""
     groups = defaultdict(dict)
@@ -97,7 +103,7 @@ def cross_fit_predictions(candidate: str, folds: dict):
 
 def oof_summary(groups, n_boot: int = 1000):
     rows = []
-    for key, folds in sorted(groups.items()):
+    for key, folds in sorted(groups.items(), key=key_order):
         cand, seed, img, tta, quick = key
         if sorted(folds) != list(range(N_FOLDS)):
             rows.append({"key": key, "incomplete": sorted(folds)})
@@ -147,7 +153,7 @@ def render(runs, oof_rows, agg, v1=None) -> str:
         L += ["### Candidates — 5-fold OOF, mean ± std over seeds (model-selection numbers)", "",
               "| config | seeds | QWK | acc | ref. sens | ref. spec | sight-thr. sens | sight-thr. spec |",
               "|---|---|---|---|---|---|---|---|"]
-        for (cand, img, tta, quick), a in sorted(agg.items()):
+        for (cand, img, tta, quick), a in sorted(agg.items(), key=key_order):
             def ms(k):
                 return f"{a[k][0]:.3f} ± {a[k][1]:.3f}" if k in a else "—"
             L.append(f"| {_label(cand, img, tta, quick)} | {a['qwk'][2]} | {ms('qwk')} | {ms('accuracy')} | "

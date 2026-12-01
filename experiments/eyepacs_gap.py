@@ -3,7 +3,7 @@ Headroom item 4 (local, CPU): domain gap APTOS -> EyePACS dev patients (predicti
 
     python experiments/eyepacs_gap.py --preds kaggle/runs/rg-eyepacs-dev/eyepacs_dev_preds.npz
 
-Input: kaggle/kernels/rg_eyepacs_dev.py output (B seed-42 fold models, float32, frozen preprocessing).
+Input: kaggle/kernels/rg_eyepacs_dev.ipynb output (B seed-42 fold models, float32, frozen preprocessing).
   * per model metrics on EyePACS dev, mean +/- std over the 5 fold models, and the 5-model average
   * the same images from two mirrors (hi-res ~1024px vs the pre-squeezed 224px mirror)
   * 384px pilot models vs the same two fold models at 224px (paired)

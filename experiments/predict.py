@@ -1,7 +1,7 @@
 """
 Re-score already-trained fold models (no training). Runs on Kaggle GPU.
 
-Two jobs, both driven by a config dict (injected into kaggle/kernels/rg_predict.py):
+Two jobs, both driven by a config dict (injected into kaggle/kernels/rg_predict.ipynb):
 
   split="oof"   each fold model predicts ITS OWN fold-val images (optionally with 4-view flip TTA).
                 Writes runs/<run_id>/{run.json, oof_preds.npz} in the same format as train.py,

@@ -9,6 +9,6 @@ in 32% of 81 images, against 5% by chance (4.0 times better than chance).
 |---|---|
 | `gradcam.py` | `gradcam(model, prepared_image, target)` → heatmap; `overlay(...)` draws it on the photo. Also the sanity check (the heatmap must change when the model's weights are randomised). |
 | `lesion_overlap.py` | `retina_mask` (keeps the heatmap off the black background) and the IDRiD comparison metrics. |
-| `gradcam_idrid.py` | Builds the IDRiD tables in `docs/components/gradcam.md`. |
+| `gradcam_idrid.ipynb` | Builds the IDRiD tables in `docs/components/gradcam.md`. |
 
 The heatmap is coarse (12 × 12 cells) and does not outline lesions. Details: `docs/components/gradcam.md`.

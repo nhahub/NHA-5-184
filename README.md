@@ -85,7 +85,7 @@ Re-create the analysis tables from downloaded results (CPU, seconds):
 
 ```bash
 python DR_Classification/evaluation/report.py --runs kaggle/runs          # results block in docs/experiments.md
-python DR_Classification/evaluation/final_test.py --preds kaggle/runs/rg-final-test-cpu/final_test_preds.npz
+DR_Classification/evaluation/final_test.ipynb (run all cells)
 ```
 
 ## Demo app (CPU)

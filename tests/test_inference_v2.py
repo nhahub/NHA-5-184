@@ -17,8 +17,14 @@ V1_KEYS = {"model_version", "grade", "grade_name", "stage1_dr_probability", "sta
 
 
 def read(*parts):
+    """Text of a file; for a notebook, the code of all its code cells."""
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
-        return f.read()
+        text = f.read()
+    if parts[-1].endswith(".ipynb"):
+        import json
+        cells = json.loads(text)["cells"]
+        text = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+    return text
 
 
 def fundus(h=700, w=900, seed=0, white_frame=False):
@@ -86,7 +92,7 @@ def test_inference_input_is_bit_exact_with_training(tmp_path, kw):
         np.testing.assert_array_equal(R.to_model_input(R.preprocess_rgb(R.load_rgb(src))), model_input)
 
 
-@pytest.mark.parametrize("kernel", ["rg_data_v2.py", "rg_eyepacs_data.py"])
+@pytest.mark.parametrize("kernel", ["rg_data_v2.ipynb", "rg_eyepacs_data.ipynb"])
 def test_training_kernels_still_use_the_same_expression(kernel):
     assert "np.round(preprocess_rgb(load_rgb(path), IMG) * 255).astype(np.uint8)" in read("kaggle", "kernels", kernel)
 

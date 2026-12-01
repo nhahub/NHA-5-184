@@ -8,7 +8,7 @@ It was trained on the EyeQ quality labels of EyePACS photos, split by patient.
 |---|---|
 | `quality.py` | `QualityGate().predict("eye.png")` → label, action ("ok" / "warn" / "retake"), message. |
 | `train_quality.py` | Training recipe (224 px, 3 seeds; the app uses seed 42). Runs on a Kaggle GPU. |
-| `quality_metrics.py`, `quality_eval.py` | Accuracy, macro-F1 and the tables in `docs/components/quality_gate.md`. |
+| `quality_metrics.py`, `quality_eval.ipynb` | Accuracy, macro-F1 and the tables in `docs/components/quality_gate.md`. |
 
 Result on EyePACS dev patients: accuracy 0.942, macro-F1 0.906. Why it matters: the grading model makes about
 4 times more far-off mistakes on Reject photos than on Good ones. Details: `docs/components/quality_gate.md`.
