@@ -1,12 +1,17 @@
 """
-RetinoGrade AI - evaluation metrics (single source of truth for every reported number).
-
-Pure numpy (+ sklearn only for ROC-AUC) so it runs locally on Python 3.14 without TensorFlow
-and identically inside Kaggle kernels.
+RetinoGrade AI - evaluation metrics. Every number in the reports is computed here.
 
 Grades: 0 No DR, 1 Mild, 2 Moderate, 3 Severe, 4 Proliferative DR.
-  referable          = grade >= 2
-  sight-threatening  = grade >= 3
+    referable          = grade >= 2
+    sight-threatening  = grade >= 3
+
+Main functions:
+    qwk                  quadratic weighted kappa: agreement on the 0-4 scale, far mistakes cost more
+    accuracy, within1    exact grade / grade off by at most 1
+    referable_metrics    sensitivity and specificity of "grade >= 2" (or >= 3, >= 1)
+    binary_auc           area under the ROC curve for a yes/no question
+    full_report          all of the above, plus 95% confidence intervals (bootstrap)
+Pure numpy (sklearn only for the AUC), so it runs on a laptop without TensorFlow.
 """
 from __future__ import annotations
 
@@ -30,15 +35,19 @@ def confusion(y_true, y_pred, n_classes: int = N_CLASSES) -> np.ndarray:
 
 
 def qwk(y_true, y_pred, n_classes: int = N_CLASSES) -> float:
-    """Quadratic weighted kappa (identical to sklearn cohen_kappa_score(weights='quadratic')
-    when both label sets are within 0..n_classes-1)."""
-    cm = confusion(y_true, y_pred, n_classes).astype(np.float64)
+    """Quadratic weighted kappa (same result as sklearn cohen_kappa_score(weights="quadratic")).
+
+    1 = perfect agreement, 0 = no better than chance. A mistake of d grades costs d squared,
+    so calling a grade 4 "grade 0" costs 16 times more than calling it "grade 3":
+        QWK = 1 - sum(cost * observed counts) / sum(cost * counts expected by chance)
+    """
+    cm = confusion(y_true, y_pred, n_classes).astype(np.float64)    # observed counts (true x predicted)
     n = cm.sum()
     if n == 0:
         return float("nan")
     i = np.arange(n_classes)
-    w = (i[:, None] - i[None, :]) ** 2
-    expected = np.outer(cm.sum(1), cm.sum(0)) / n
+    w = (i[:, None] - i[None, :]) ** 2                               # cost of each cell: (true - predicted)^2
+    expected = np.outer(cm.sum(1), cm.sum(0)) / n                    # counts if predictions were random
     denom = (w * expected).sum()
     if denom == 0:
         return 1.0 if (w * cm).sum() == 0 else 0.0
@@ -79,6 +88,8 @@ def binary_auc(y_bin, score) -> float:
 
 
 # ----------------------------------------------------------------------------- cascade / ordinal helpers
+# Used only for v1 and the archived experiments (two-model cascade "A", ordinal model "C");
+# the final model uses argmax and the two flag thresholds.
 def cascade_predict(p1, p2, threshold: float = 0.3, prior=None, alpha: float = 0.0) -> np.ndarray:
     """v1 decision rule: grade 0 if p1 < threshold else argmax(p2 * prior**alpha) + 1."""
     p1 = np.asarray(p1, dtype=np.float64).ravel()

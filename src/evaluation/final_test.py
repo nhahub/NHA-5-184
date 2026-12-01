@@ -1,16 +1,17 @@
 """
-Phase 3: score the ONE-SHOT test predictions with the FROZEN configuration (local, CPU).
+Scoring the ONE-TIME test (run once, on 2026-11-21) with the settings frozen before it (local, CPU).
 
-    python src/evaluation/final_test.py --preds kaggle/runs/rg-final-test/final_test_preds.npz \
-                                        --frozen docs/frozen_config.json
+    python src/evaluation/final_test.py --preds kaggle/runs/rg-final-test-cpu/final_test_preds.npz
 
-The frozen config (written BEFORE the test kernel ran) fixes everything that is applied here:
-  primary          : run id of the deployable model
-  ensemble         : run ids averaged for the secondary "ensemble" row
-  thresholds       : {"referable": t2, "sight_threatening": t3} applied to P(grade>=2), P(grade>=3)
-  grade rule       : argmax of the 5 probabilities
-Nothing is tuned on the test data. CIs: 2,000 bootstrap resamples (EyePACS: by patient).
-v1 comparison: v1's stored predictions on the same 733 APTOS images (rg-v1-repro), paired.
+What it does, for each test set (APTOS 733, IDRiD 516, EyePACS 3,428 images of 1,714 patients):
+    1. take the stored test predictions of the final model (and of the 5 fold models, averaged = "ensemble")
+    2. apply the frozen rules from docs/frozen_config.json:
+         grade = the most probable grade
+         referable if P(grade >= 2) >= 0.3269, sight-threatening if P(grade >= 3) >= 0.0277
+    3. compute QWK, accuracy, AUCs, sensitivity and specificity, each with a 95% confidence interval
+       (2,000 bootstrap resamples; for EyePACS whole patients are resampled, both eyes together)
+    4. APTOS only: compare with v1 on the same 733 images (v1's stored predictions)
+Nothing is tuned on the test data: every setting was written down before the test predictions existed.
 """
 from __future__ import annotations
 
@@ -32,52 +33,69 @@ LABEL = {"qwk": "QWK", "acc": "accuracy", "within1": "within 1 grade", "auc1": "
 
 
 def metrics(y, P, thr):
+    """All test numbers for true grades y and probabilities P (one row of 5 per image)."""
     pred = P.argmax(1)
-    s2, s3 = P[:, 2:].sum(1), P[:, 3:].sum(1)
-    out = {"qwk": M.qwk(y, pred), "acc": float((pred == y).mean()), "within1": float((np.abs(pred - y) <= 1).mean())}
+    out = {"qwk": M.qwk(y, pred),
+           "acc": float((pred == y).mean()),
+           "within1": float((np.abs(pred - y) <= 1).mean())}
+
+    # AUC for "grade >= k": how well P(grade >= k) separates the two groups (k = 1, 2, 3)
     for k in (1, 2, 3):
-        yb = y >= k
-        out[f"auc{k}"] = M.binary_auc(yb.astype(int), P[:, k:].sum(1)) if 0 < yb.sum() < len(yb) else np.nan
-    for key, s, k, t in (("ref", s2, 2, thr["referable"]), ("st", s3, 3, thr["sight_threatening"])):
-        yb, pos = y >= k, s >= t
-        out[f"{key}_sens"] = float(pos[yb].mean()) if yb.any() else np.nan
-        out[f"{key}_spec"] = float((~pos[~yb]).mean()) if (~yb).any() else np.nan
+        positive = y >= k
+        has_both_groups = 0 < positive.sum() < len(positive)
+        out[f"auc{k}"] = M.binary_auc(positive.astype(int), P[:, k:].sum(1)) if has_both_groups else np.nan
+
+    # sensitivity and specificity of the two flags, with the frozen thresholds
+    flags = (("ref", 2, thr["referable"]), ("st", 3, thr["sight_threatening"]))
+    for key, k, threshold in flags:
+        truly_positive = y >= k
+        flagged = P[:, k:].sum(1) >= threshold
+        out[f"{key}_sens"] = float(flagged[truly_positive].mean()) if truly_positive.any() else np.nan
+        out[f"{key}_spec"] = float((~flagged[~truly_positive]).mean()) if (~truly_positive).any() else np.nan
     return out
 
 
 def boot(y, P, thr, groups=None, n_boot=2000, seed=0, P_ref=None):
-    """95% CI of metrics(P) (or of metrics(P) - metrics(P_ref)); resampling groups (patients) if given."""
+    """95% confidence interval of every metric by bootstrap (or of the difference to P_ref, if given).
+
+    Each resample draws images (or whole patients, if groups are given) with replacement.
+    """
     rng = np.random.default_rng(seed)
     if groups is None:
-        rows = [np.array([i]) for i in range(len(y))]
+        units = [np.array([i]) for i in range(len(y))]                  # one image per unit
     else:
-        _, inv = np.unique(groups, return_inverse=True)
-        rows = [np.where(inv == g)[0] for g in range(inv.max() + 1)]
-    vals = []
+        _, group_of_row = np.unique(groups, return_inverse=True)
+        units = [np.where(group_of_row == g)[0] for g in range(group_of_row.max() + 1)]   # rows of one patient
+
+    values = []
     for _ in range(n_boot):
-        ix = np.concatenate([rows[i] for i in rng.integers(0, len(rows), len(rows))])
-        a = metrics(y[ix], P[ix], thr)
-        b = metrics(y[ix], P_ref[ix], thr) if P_ref is not None else {k: 0.0 for k in KEYS}
-        vals.append([a[k] - b[k] for k in KEYS])
-    v = np.array(vals)
-    return {k: (float(np.nanpercentile(v[:, j], 2.5)), float(np.nanpercentile(v[:, j], 97.5))) for j, k in enumerate(KEYS)}
+        rows = np.concatenate([units[i] for i in rng.integers(0, len(units), len(units))])
+        a = metrics(y[rows], P[rows], thr)
+        b = metrics(y[rows], P_ref[rows], thr) if P_ref is not None else {k: 0.0 for k in KEYS}
+        values.append([a[k] - b[k] for k in KEYS])
+    values = np.array(values)
+    return {k: (float(np.nanpercentile(values[:, j], 2.5)), float(np.nanpercentile(values[:, j], 97.5)))
+            for j, k in enumerate(KEYS)}
 
 
 def table(rows, cis):
+    """Markdown table: one column per row name, value [CI] in each cell."""
     names = list(rows)
-    L = ["| metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+    lines = ["| metric | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
     for k in KEYS:
         cells = []
-        for n in names:
-            v, ci = rows[n][k], cis.get(n, {}).get(k)
-            cells.append("—" if v is None or (isinstance(v, float) and np.isnan(v)) else
-                         f"{v:.3f}" + (f" [{ci[0]:.3f}–{ci[1]:.3f}]" if ci else ""))
-        L.append(f"| {LABEL[k]} | " + " | ".join(cells) + " |")
-    return "\n".join(L)
+        for name in names:
+            value, ci = rows[name][k], cis.get(name, {}).get(k)
+            if value is None or (isinstance(value, float) and np.isnan(value)):
+                cells.append("—")
+            else:
+                cells.append(f"{value:.3f}" + (f" [{ci[0]:.3f}–{ci[1]:.3f}]" if ci else ""))
+        lines.append(f"| {LABEL[k]} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 def v1_probs(runs):
-    """v1 cascade on the old val set (= the 733 test ids) as 5-class probabilities, keyed by id_code."""
+    """v1's stored predictions on the 733 APTOS test images: 5-class probabilities and its own grades, by id."""
     z = np.load(os.path.join(runs, "rg-v1-repro", "val_probs_v1.npz"))
     xmap = pd.read_csv(os.path.join(runs, "rg-recon", "xval_map.csv")).sort_values("row")
     P = M.cascade_probs5(z["p1"], z["p2"])
@@ -85,66 +103,93 @@ def v1_probs(runs):
     return dict(zip(xmap.id_code, P)), dict(zip(xmap.id_code, pred))
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--runs", default="kaggle/runs")
-    ap.add_argument("--preds", default="kaggle/runs/rg-final-test/final_test_preds.npz")
-    ap.add_argument("--frozen", default="docs/frozen_config.json")
-    ap.add_argument("--n-boot", type=int, default=2000)
-    ap.add_argument("--json", default="kaggle/runs/rg-final-test/final_test_report.json")
-    a = ap.parse_args(argv)
+def v1_rows(z, y, P_primary, thr, runs, n_boot):
+    """APTOS only: the v1 row and the "primary - v1" difference row (paired on the same images)."""
+    v1_p, v1_pred = v1_probs(runs)
+    ids = z["aptos|id"]
+    P_v1 = np.stack([v1_p[i] for i in ids])
+    pred_v1 = np.array([v1_pred[i] for i in ids])
+    m = metrics(y, P_v1, thr)
+    m["qwk"] = M.qwk(y, pred_v1)                  # v1's grades come from its own decision rule
+    m["acc"] = float((pred_v1 == y).mean())
+    diff_ci = boot(y, P_primary, thr, None, n_boot, P_ref=P_v1)
+    return m, diff_ci
 
-    cfg = json.load(open(a.frozen))
+
+def confusion_lines(y, P):
+    """The confusion matrix of the primary model as markdown lines."""
+    C = M.confusion(y, P.argmax(1), 5)
+    lines = ["\nPrimary model confusion matrix (rows = true, cols = predicted):\n",
+             "| true \\ pred | 0 | 1 | 2 | 3 | 4 | recall |\n|---|---|---|---|---|---|---|"]
+    for g in range(5):
+        recall = C[g, g] / C[g].sum() if C[g].sum() else float("nan")
+        lines.append(f"| {g} | " + " | ".join(str(int(v)) for v in C[g]) + f" | {recall:.2f} |")
+    return C, lines
+
+
+def quality_lines(z, y, P, thr):
+    """EyePACS only: results split by EyeQ photo quality (groups of at least 30 images)."""
+    q = z["eyepacs|quality"]
+    lines = ["EyePACS by EyeQ quality (primary model):\n",
+             "| quality | n | QWK | AUC ≥2 | AUC ≥3 | ref. sens/spec |\n|---|---|---|---|---|---|"]
+    for value, name in ((0, "Good"), (1, "Usable"), (2, "Reject"), (-1, "no label")):
+        chosen = q == value
+        if chosen.sum() >= 30:
+            r = metrics(y[chosen], P[chosen], thr)
+            lines.append(f"| {name} | {int(chosen.sum())} | {r['qwk']:.3f} | {r['auc2']:.3f} | {r['auc3']:.3f} | "
+                         f"{r['ref_sens']:.3f}/{r['ref_spec']:.3f} |")
+    return lines
+
+
+def score_dataset(ds, z, cfg, thr, runs, n_boot):
+    """All tables for one test set; prints them and returns them for the JSON report."""
+    y = z[f"{ds}|y"]
+    groups = z.get(f"{ds}|patient")                         # EyePACS: patient of each image
+    P_primary = z[f"{ds}|{cfg['primary']}"]
+    P_ensemble = np.mean([z[f"{ds}|{r}"] for r in cfg["ensemble"]], 0)
+
+    rows, cis = {}, {}
+    rows["primary model"], cis["primary model"] = metrics(y, P_primary, thr), boot(y, P_primary, thr, groups, n_boot)
+    rows["ensemble"], cis["ensemble"] = metrics(y, P_ensemble, thr), boot(y, P_ensemble, thr, groups, n_boot)
+    if ds == "aptos":
+        v1_metrics, diff_ci = v1_rows(z, y, P_primary, thr, runs, n_boot)
+        rows["v1 cascade (thr 0.3)"] = v1_metrics
+        rows["Δ primary − v1 [CI]"] = {k: rows["primary model"][k] - v1_metrics[k] for k in KEYS}
+        cis["Δ primary − v1 [CI]"] = diff_ci
+
+    patients = f", {len(np.unique(groups))} patients" if groups is not None else ""
+    print(f"### {ds.upper()} test (n={len(y)}{patients}; grades {np.bincount(y, minlength=5).tolist()})\n")
+    print(table(rows, cis))
+    C, lines = confusion_lines(y, P_primary)
+    print("\n".join(lines))
+    print()
+    if ds == "eyepacs" and f"{ds}|quality" in z:
+        print("\n".join(quality_lines(z, y, P_primary, thr)))
+        print()
+    return {"n": int(len(y)), "grades": np.bincount(y, minlength=5).tolist(), "rows": rows, "ci": cis,
+            "confusion_primary": C.tolist()}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--runs", default="kaggle/runs")
+    parser.add_argument("--preds", default="kaggle/runs/rg-final-test/final_test_preds.npz")
+    parser.add_argument("--frozen", default="docs/frozen_config.json")
+    parser.add_argument("--n-boot", type=int, default=2000)
+    parser.add_argument("--json", default="kaggle/runs/rg-final-test/final_test_report.json")
+    args = parser.parse_args(argv)
+
+    cfg = json.load(open(args.frozen))
     thr = cfg["thresholds"]
-    z = dict(np.load(a.preds, allow_pickle=False))
-    report = {"frozen": cfg}
+    z = dict(np.load(args.preds, allow_pickle=False))
     print(f"## One-shot test evaluation — frozen config `{cfg['name']}`\n")
     print(f"Primary model: `{cfg['primary']}` · ensemble: {len(cfg['ensemble'])} models · thresholds "
           f"P(≥2) ≥ {thr['referable']:.3f}, P(≥3) ≥ {thr['sight_threatening']:.3f} · grade = argmax\n")
 
+    report = {"frozen": cfg}
     for ds in ("aptos", "idrid", "eyepacs"):
-        y = z[f"{ds}|y"]
-        groups = z.get(f"{ds}|patient")
-        rows, cis = {}, {}
-        P1 = z[f"{ds}|{cfg['primary']}"]
-        PE = np.mean([z[f"{ds}|{r}"] for r in cfg["ensemble"]], 0)
-        rows["primary model"], cis["primary model"] = metrics(y, P1, thr), boot(y, P1, thr, groups, a.n_boot)
-        rows["ensemble"], cis["ensemble"] = metrics(y, PE, thr), boot(y, PE, thr, groups, a.n_boot)
-        if ds == "aptos":
-            v1p, v1pred = v1_probs(a.runs)
-            ids = z["aptos|id"]
-            Pv1 = np.stack([v1p[i] for i in ids])
-            m = metrics(y, Pv1, thr)
-            m["qwk"] = M.qwk(y, np.array([v1pred[i] for i in ids]))            # v1's own decision rule
-            m["acc"] = float((np.array([v1pred[i] for i in ids]) == y).mean())
-            rows["v1 cascade (thr 0.3)"] = m
-            d = boot(y, P1, thr, None, a.n_boot, P_ref=Pv1)
-            rows["Δ primary − v1 [CI]"] = {k: rows["primary model"][k] - m[k] for k in KEYS}
-            cis["Δ primary − v1 [CI]"] = d
-        print(f"### {ds.upper()} test (n={len(y)}" + (f", {len(np.unique(groups))} patients" if groups is not None else "")
-              + f"; grades {np.bincount(y, minlength=5).tolist()})\n")
-        print(table(rows, cis))
-        C = M.confusion(y, P1.argmax(1), 5)
-        print("\nPrimary model confusion matrix (rows = true, cols = predicted):\n")
-        print("| true \\ pred | 0 | 1 | 2 | 3 | 4 | recall |\n|---|---|---|---|---|---|---|")
-        for g in range(5):
-            print(f"| {g} | " + " | ".join(str(int(v)) for v in C[g]) +
-                  f" | {C[g, g] / C[g].sum() if C[g].sum() else float('nan'):.2f} |")
-        print()
-        report[ds] = {"n": int(len(y)), "grades": np.bincount(y, minlength=5).tolist(), "rows": rows, "ci": cis,
-                      "confusion_primary": C.tolist()}
-        if ds == "eyepacs" and f"{ds}|quality" in z:
-            q = z[f"{ds}|quality"]
-            print("EyePACS by EyeQ quality (primary model):\n")
-            print("| quality | n | QWK | AUC ≥2 | AUC ≥3 | ref. sens/spec |\n|---|---|---|---|---|---|")
-            for qq, name in ((0, "Good"), (1, "Usable"), (2, "Reject"), (-1, "no label")):
-                mm = q == qq
-                if mm.sum() >= 30:
-                    r = metrics(y[mm], P1[mm], thr)
-                    print(f"| {name} | {int(mm.sum())} | {r['qwk']:.3f} | {r['auc2']:.3f} | {r['auc3']:.3f} | "
-                          f"{r['ref_sens']:.3f}/{r['ref_spec']:.3f} |")
-            print()
-    with open(a.json, "w") as f:
+        report[ds] = score_dataset(ds, z, cfg, thr, args.runs, args.n_boot)
+    with open(args.json, "w") as f:
         json.dump(report, f, indent=1, default=float)
 
 
