@@ -44,7 +44,7 @@ def fundus(h=700, w=900, seed=0, white_frame=False):
     return img
 
 
-# ------------------------------------------------------------------ configuration
+# --- configuration ---
 def test_constants_match_the_frozen_config():
     cfg = json.loads(read("docs", "frozen_config.json"))
     assert R.REFERABLE_THRESHOLD == cfg["thresholds"]["referable"]
@@ -65,7 +65,7 @@ def test_image_size_is_one_setting():
     assert len(re.findall(r"\b384\b", "\n".join(lines))) == 1
 
 
-# ------------------------------------------------------------------ preprocessing parity with training
+# --- preprocessing parity with training ---
 class _Capture:
     def predict_on_batch(self, x):
         self.x = np.array(x)
@@ -77,7 +77,7 @@ class _Capture:
 def test_inference_input_is_bit_exact_with_training(tmp_path, kw):
     path = str(tmp_path / "eye.png")
     cv2.imwrite(path, cv2.cvtColor(fundus(**kw), cv2.COLOR_RGB2BGR))
-    # training: rg_data_v2 / rg_eyepacs_data store this uint8 array, aptos_v2 feeds it to the model as float32
+    # what training stored (uint8) and fed to the model
     stored = np.round(R.preprocess_rgb(R.load_rgb(path), 384) * 255).astype(np.uint8)
     np.save(tmp_path / "x.npy", stored[None])
     cap = _Capture()
@@ -108,7 +108,7 @@ def test_transform_mask_stays_aligned_with_the_image():
     assert bright[m].mean() > bright[~m & (bright > 0.1)].mean() + 0.2     # the mask sits on the bright disc
 
 
-# ------------------------------------------------------------------ output contract
+# --- output contract ---
 def test_every_v1_key_is_kept_and_legacy_keys_are_derived():
     r = R.v2_result(np.array([0.10, 0.20, 0.40, 0.20, 0.10]))
     assert V1_KEYS <= set(r) and r["model_version"] == "v2"
@@ -149,7 +149,7 @@ def test_five_grades_only():
                         assert "screening_level" not in fh.read(), f
 
 
-# ------------------------------------------------------------------ loading options
+# --- loading options ---
 def test_model_path_resolution(tmp_path, monkeypatch):
     f = tmp_path / "m.keras"
     f.write_bytes(b"x")

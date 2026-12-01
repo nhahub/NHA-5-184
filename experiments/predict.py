@@ -96,7 +96,7 @@ def main(overrides: dict | None = None):
                 "test_metrics": report if cfg["split"] == "test" else None,
                 "duration_s": round(time.time() - t0, 1),
             }
-            # report.py reads run.json for OOF; a test run gets a different name so it never mixes in
+            # a test run gets its own file name (never mixed into OOF)
             with open(os.path.join(out_dir, "run.json" if cfg["split"] == "oof" else "test_run.json"), "w") as f:
                 json.dump(rec, f, indent=2, default=float)
             print(f"=== {rid}: QWK={report['qwk']:.4f} ref sens/spec={report['referable_sens']:.3f}/"

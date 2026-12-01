@@ -28,19 +28,15 @@ BACKGROUND_MAX = 12.0                       # lowest threshold retina_mask may u
 
 
 def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
-    """(384, 384, 3) prepared photo -> True inside the retina, False on the black background.
-
-    Used to draw the heatmap only on the eye, and for the IDRiD metrics. A fixed threshold is not enough:
-    CLAHE can lift the noise of the black background above it. So the threshold is placed between the
-    darkest corner and the centre of the photo, and only the largest region is kept.
-    """
+    """Prepared photo -> True inside the retina, False on the black background.
+    The threshold sits between the darkest corner and the centre; only the largest region is kept."""
     brightness = np.clip(np.asarray(image_0_255, np.float32), 0, 255).astype(np.uint8).max(axis=2)
     size = brightness.shape[0]
 
     # 1. smooth away single noisy pixels
     smooth = cv2.medianBlur(brightness, 7)
 
-    # 2. threshold: 15% of the way from the darkest corner to the centre (dark photos keep their retina)
+    # 2. threshold 15% between darkest corner and centre
     c = size // 16
     corners = [smooth[:c, :c], smooth[:c, -c:], smooth[-c:, :c], smooth[-c:, -c:]]
     darkest_corner = min(float(np.median(corner)) for corner in corners)
@@ -48,7 +44,7 @@ def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
     level = max(BACKGROUND_MAX, darkest_corner + 0.15 * (centre - darkest_corner))
     mask = (smooth > level).astype(np.uint8)
 
-    # 3. remove small specks, then keep only the largest region with its holes filled
+    # 3. remove specks; keep the largest region, filled
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -59,6 +55,7 @@ def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
 
 
 def dilate(mask: np.ndarray, tol: int) -> np.ndarray:
+    """Grow a mask by `tol` pixels in every direction (tolerance for the coarse heatmap)."""
     if tol <= 0:
         return mask.astype(bool)
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tol + 1, 2 * tol + 1))
@@ -76,6 +73,8 @@ def top_k_region(heat: np.ndarray, retina: np.ndarray, k: float) -> np.ndarray:
 
 
 def metrics(heat: np.ndarray, lesion: np.ndarray, retina: np.ndarray, tol: int = 16) -> dict:
+    """How well one heatmap agrees with the lesion mask: pointing, energy and top-k% overlap."""
+    # heat inside the retina only; lesions grown by `tol` px
     heat = np.where(retina, np.maximum(heat, 0), 0).astype(np.float64)
     lesion = lesion & retina
     big = dilate(lesion, tol) & retina
@@ -108,6 +107,7 @@ def random_expectation(lesion: np.ndarray, retina: np.ndarray, tol: int = 16) ->
 
 
 def gaussian_map(shape, centre, sigma) -> np.ndarray:
+    """A round 'heatmap' centred on one point (used for the centre and optic-disc baselines)."""
     yy, xx = np.mgrid[:shape[0], :shape[1]]
     return np.exp(-((yy - centre[0]) ** 2 + (xx - centre[1]) ** 2) / (2 * sigma ** 2))
 

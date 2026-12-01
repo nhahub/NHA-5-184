@@ -29,11 +29,12 @@ from retinograde_inference import CLASS_NAMES, REFERABLE_THRESHOLD
 MIN_TOP_PROBABILITY = 0.50
 REFERRAL_MARGIN = 0.20
 USABLE_NEEDS_REVIEW = True
-TEMPERATURE = 1.21              # fitted on APTOS cross-validation predictions; RG_TEMPERATURE can change it
+TEMPERATURE = 1.21  # fitted on APTOS CV; RG_TEMPERATURE overrides
 STATUS = "proposed - chosen on APTOS cross-validation only, not approved by the team"
 
 
 def temperature() -> float:
+    """The temperature in use: RG_TEMPERATURE if it is set, else 1.21."""
     return float(os.environ.get("RG_TEMPERATURE", TEMPERATURE))
 
 

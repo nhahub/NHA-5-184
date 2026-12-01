@@ -73,7 +73,7 @@ app = FastAPI(title="RetinoGrade AI API", description="Diabetic retinopathy grad
               version="2.0", lifespan=lifespan)
 
 
-# ---------------------------------------------------------------- small helpers
+# --- small helpers ---
 def percent(p) -> float:
     """0.12345 -> 12.35"""
     return round(float(p) * 100, 2)
@@ -87,7 +87,7 @@ def png_data_url(rgb: np.ndarray) -> str:
     return "data:image/png;base64," + base64.b64encode(png.tobytes()).decode()
 
 
-# ---------------------------------------------------------------- the five steps
+# --- the five steps ---
 def read_image(data: bytes) -> np.ndarray:
     """Step 1: uploaded bytes -> RGB image, or an HTTP error that says what is wrong."""
     if not data:
@@ -147,20 +147,23 @@ def heatmap_json(pipe: RetinoPipeline, img: np.ndarray, target: str) -> dict:
             "empty": bool(heatmap.max() == 0)}
 
 
-# ---------------------------------------------------------------- endpoints
+# --- endpoints ---
 @app.get("/")
 def home():
+    """A short message to show that the server is running."""
     return {"message": "RetinoGrade AI API is running!"}
 
 
 @app.get("/health")
 def health():
+    """Status check: is the server up, which model is loaded, is the quality gate available."""
     pipe = get_pipeline()
     return {"status": "ok", "model": R.MODEL_NAME, "quality_gate": pipe.gate is not None}
 
 
 @app.post("/predict")
 def predict(file: UploadFile = File(...), heatmap: str = Query("referable")):
+    """The main endpoint: one photo in, the full result out (see the 5 steps at the top of this file)."""
     if heatmap not in ("referable", "pred", "none"):
         raise HTTPException(400, "heatmap must be 'referable', 'pred' or 'none'.")
 

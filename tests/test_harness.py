@@ -125,7 +125,7 @@ def test_stacked_arrays_reads_across_sources(tmp_path):
     assert S.shape == (7, 2, 2, 3) and len(S) == 7
     np.testing.assert_array_equal(S[np.array([0, 2, 3, 6])][:, 0, 0, 0], [0, 2, 10, 13])
     assert S[4][0, 0, 0] == 11
-    # predict_memmap works on it unchanged (unsorted request order is restored)
+    # predict_memmap keeps the request order
     out = D.predict_memmap(_FakeModel(), S, np.array([6, 0, 4, 2]), batch_size=3)
     np.testing.assert_array_equal(out.ravel(), [13, 0, 11, 2])
 

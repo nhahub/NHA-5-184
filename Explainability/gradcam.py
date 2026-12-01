@@ -44,11 +44,8 @@ def _feature_model(backbone):
 
 
 def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
-    """Grad-CAM heatmap for ONE prepared photo.
-
-    image_0_255: (384, 384, 3) values 0..255, exactly what the model sees (RetinoGrade.prepare).
-    Returns (heatmap (384, 384) in 0..1, the 5 probabilities, the target used).
-    """
+    """Grad-CAM for ONE prepared photo (RetinoGrade.prepare, values 0..255).
+    Returns (heatmap 0..1, the 5 probabilities, the target used)."""
     import tensorflow as tf
     backbone, dense = _parts(model)
     if feature_model is None:
@@ -57,12 +54,12 @@ def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
     dense_weights = tf.cast(dense.weights[0], tf.float32)
     dense_bias = tf.cast(dense.weights[1], tf.float32)
 
-    # step 1: feature maps of the last convolution layer, shape (1, 12, 12, channels)
+    # step 1: last conv feature maps (1, 12, 12, C)
     feature_maps = tf.cast(feature_model(x, training=False), tf.float32)
 
     with tf.GradientTape() as tape:
         tape.watch(feature_maps)
-        # step 2: average pooling and the dense layer (dropout is off when predicting)
+        # step 2: pooling + dense layer
         pooled = tf.reduce_mean(feature_maps, axis=(1, 2))
         logits = pooled @ dense_weights + dense_bias
         probs = tf.nn.softmax(logits)
@@ -73,10 +70,10 @@ def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
         else:
             score = logits[:, int(target)]
 
-    # step 3: gradient of the score for every feature map, shape (12, 12, channels)
+    # step 3: gradients (12, 12, C)
     grads = tape.gradient(score, feature_maps)[0]
 
-    # step 4: weight of each feature map = its average gradient; weighted sum; keep positive values
+    # step 4: weight = mean gradient; weighted sum; ReLU
     map_weights = tf.reduce_mean(grads, axis=(0, 1))
     heatmap = tf.nn.relu(tf.reduce_sum(feature_maps[0] * map_weights, axis=-1)).numpy()
 
@@ -99,10 +96,10 @@ def overlay(image_0_255: np.ndarray, heatmap: np.ndarray, alpha: float = 0.4) ->
     return blended
 
 
-# ======================================================================
-# Sanity check (analysis only, the app does not use it; Adebayo et al., 2018):
-# a faithful heatmap must change when the trained weights are replaced by random ones.
-# ======================================================================
+# ------------------------------
+# Sanity check (analysis only; Adebayo et al., 2018):
+# a faithful heatmap must change with random weights.
+# ------------------------------
 def _ranks(values: np.ndarray) -> np.ndarray:
     """Rank of each value (1 = smallest); equal values share their average rank."""
     _, position, counts = np.unique(values.ravel(), return_inverse=True, return_counts=True)
@@ -123,11 +120,8 @@ def spearman(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def randomized_copy(model, level: str = "all", seed: int = 0):
-    """A copy of the model with some trained weights replaced by random ones.
-
-    level "head" = the dense layer; "top" = dense + last backbone block; "all" = every trained layer.
-    The input normalisation is always kept, so the random network still gets correctly scaled input.
-    """
+    """Copy of the model with random weights: "head" (last layer), "top" (+ last block) or "all".
+    The input normalisation is kept."""
     import tensorflow as tf
     tf.keras.utils.set_random_seed(seed)
     random_model = tf.keras.models.clone_model(model)      # same layers, new random weights
@@ -140,7 +134,7 @@ def randomized_copy(model, level: str = "all", seed: int = 0):
                 random_layer.set_weights(trained.get_weights())
         return random_model
 
-    # "head" or "top": copy back every trained weight except the ones being randomised
+    # keep every trained weight except the randomised ones
     for trained, random_layer in zip(model.layers, random_model.layers):
         if isinstance(trained, tf.keras.Model):             # the backbone
             for inner, random_inner in zip(trained.layers, random_layer.layers):
@@ -155,11 +149,8 @@ def randomized_copy(model, level: str = "all", seed: int = 0):
 
 
 def randomization_check(model, images_0_255, target="pred", levels=("head", "top", "all"), retina_fn=None) -> dict:
-    """Correlation (inside the retina) between the heatmaps of the trained model and of its random copies.
-
-    A faithful heatmap must drop clearly. "between_images" is the reference: the correlation between
-    heatmaps of DIFFERENT photos, i.e. what the round shape of the retina alone produces.
-    """
+    """Correlation of trained vs random-model heatmaps (inside the retina); it must drop clearly.
+    "between_images" (heatmaps of different photos) is the reference."""
     features = _feature_model(_parts(model)[0])
     maps, targets, masks = [], [], []
     for img in images_0_255:
@@ -169,6 +160,7 @@ def randomization_check(model, images_0_255, target="pred", levels=("head", "top
         masks.append(retina_fn(img) if retina_fn else np.ones(heatmap.shape, bool))
 
     def correlation(a, b, mask):
+        """Rank correlation inside the retina, or NaN when one map is flat."""
         if np.ptp(a[mask]) > 0 and np.ptp(b[mask]) > 0:
             return spearman(a[mask], b[mask])
         return float("nan")                              # a constant map has no ranks

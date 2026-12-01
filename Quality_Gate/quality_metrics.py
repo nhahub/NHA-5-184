@@ -14,13 +14,16 @@ NAMES = ["Good", "Usable", "Reject"]
 
 
 def confusion(y, pred):
+    """3 x 3 table of true quality (rows) against predicted quality (columns)."""
     return M.confusion(y, pred, 3)
 
 
 def per_class(y, pred):
+    """Precision, recall and F1 for Good, Usable and Reject."""
     C = confusion(y, pred)
     out = {}
     for k, n in enumerate(NAMES):
+        # correct, missed, wrongly given this class
         tp, fn, fp = C[k, k], C[k].sum() - C[k, k], C[:, k].sum() - C[k, k]
         pr = tp / (tp + fp) if tp + fp else 0.0
         rc = tp / (tp + fn) if tp + fn else 0.0
@@ -30,10 +33,12 @@ def per_class(y, pred):
 
 
 def macro_f1(y, pred):
+    """Average F1 of the three classes (each class counts the same)."""
     return float(np.mean([v["f1"] for v in per_class(y, pred).values()]))
 
 
 def report(y, probs3) -> dict:
+    """All quality-gate numbers: accuracy, macro-F1, kappa, confusion, and how well Reject is caught."""
     y, p = np.asarray(y), np.asarray(probs3)
     pred = p.argmax(1)
     rej = y == 2

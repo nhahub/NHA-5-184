@@ -31,17 +31,20 @@ N_BINS = 15
 ST_FROZEN, REF_FROZEN = 0.0277, 0.3269
 
 
-# ----------------------------------------------------------------------------- calibration
+# --- calibration ---
 def apply_temperature(p, T):
+    """Temperature scaling: raise each probability to 1/T and make them add up to 1 again."""
     q = np.clip(np.asarray(p, np.float64), EPS, 1) ** (1.0 / T)
     return q / q.sum(axis=-1, keepdims=True)
 
 
 def nll(p, y):
+    """Average negative log-likelihood of the true grades (lower = better calibrated)."""
     return float(-np.mean(np.log(np.clip(p[np.arange(len(y)), y], EPS, 1))))
 
 
 def fit_temperature(p, y, grid=np.exp(np.linspace(np.log(0.3), np.log(6), 400))):
+    """The temperature T with the lowest NLL: a coarse search first, then a fine one around the best."""
     losses = [nll(apply_temperature(p, t), y) for t in grid]
     i = int(np.argmin(losses))
     lo, hi = grid[max(0, i - 1)], grid[min(len(grid) - 1, i + 1)]
@@ -50,8 +53,10 @@ def fit_temperature(p, y, grid=np.exp(np.linspace(np.log(0.3), np.log(6), 400)))
 
 
 def ece(p, y, bins=N_BINS, adaptive=False):
+    """Expected calibration error: how far the shown confidence is from the real accuracy, averaged over bins."""
     conf, pred = p.max(1), p.argmax(1)
     ok = (pred == y).astype(float)
+    # per confidence bin: average confidence vs real accuracy
     edges = np.quantile(conf, np.linspace(0, 1, bins + 1)) if adaptive else np.linspace(0, 1, bins + 1)
     edges = np.unique(edges)
     out = 0.0
@@ -63,6 +68,7 @@ def ece(p, y, bins=N_BINS, adaptive=False):
 
 
 def reliability_points(p, y, bins=10):
+    """Points of the reliability chart: (average confidence, real accuracy, count) per bin."""
     conf, ok = p.max(1), (p.argmax(1) == y).astype(float)
     edges = np.linspace(0, 1, bins + 1)
     return [(float(conf[m].mean()), float(ok[m].mean()), int(m.sum()))
@@ -70,6 +76,7 @@ def reliability_points(p, y, bins=10):
 
 
 def brier(p, y):
+    """Brier score: squared distance between the probabilities and the true answer (lower = better)."""
     return float(np.mean(((p - np.eye(p.shape[1])[y]) ** 2).sum(1)))
 
 
@@ -93,6 +100,7 @@ def crossfit_isotonic(p, y, fold):
 
 
 def boot_ci(fn, n, n_boot=1000, seed=0, groups=None):
+    """95% bootstrap interval of fn; whole patients are resampled when groups are given."""
     rng = np.random.default_rng(seed)
     if groups is None:
         rows = [np.array([i]) for i in range(n)]
@@ -103,8 +111,9 @@ def boot_ci(fn, n, n_boot=1000, seed=0, groups=None):
     return float(np.percentile(v, 2.5)), float(np.percentile(v, 97.5))
 
 
-# ----------------------------------------------------------------------------- referral alarms
+# --- referral alarms ---
 def alarm_row(y, score, t, k):
+    """What a flag with threshold t would do: sensitivity, specificity, PPV, false alarms per 1,000 eyes."""
     yb, pos = y >= k, score >= t
     tp, fp = int((pos & yb).sum()), int((pos & ~yb).sum())
     return {"threshold": float(t), "sensitivity": tp / max(1, int(yb.sum())), "specificity": float((~pos[~yb]).mean()),
@@ -113,11 +122,14 @@ def alarm_row(y, score, t, k):
 
 
 def threshold_at_spec(score_neg, spec):
+    """The smallest threshold that keeps at least `spec` of the healthy eyes below it."""
     s = np.sort(score_neg)
+    # just above the healthy score at position `spec`:
+    # that share of healthy eyes stays below it
     return float(np.nextafter(s[min(int(np.ceil(spec * len(s))) - 1, len(s) - 1)], np.inf))
 
 
-# ----------------------------------------------------------------------------- "needs human review"
+# --- "needs human review" ---
 def review_scores(p, p_ref_threshold=REF_FROZEN):
     """Higher = more reason to ask a human. Each is a simple, explainable quantity."""
     conf = np.sort(p, axis=1)
@@ -146,8 +158,9 @@ def coverage_table(score, y, p, p_ref_threshold=REF_FROZEN, st_threshold=ST_FROZ
     return rows
 
 
-# ----------------------------------------------------------------------------- data + report
+# --- data + report ---
 def load_data(runs):
+    """Cross-validation predictions (APTOS) and the final model's EyePACS dev predictions."""
     a = load_oof(runs, "B", 42, suffix="_mix", img=384)
     z = np.load(glob.glob(os.path.join(runs, "rg-final-model", "B_full_s42_384_mix", "eyepacs_dev_preds.npz"))[0])
     return {"y": a["y"], "p": a["probs5"], "fold": a["fold"]}, \
@@ -202,6 +215,7 @@ def write_figures(rep, folder):
 
 
 def main(argv=None):
+    """Command line: fit the temperature, compare calibration methods, write the tables and charts."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="kaggle/runs")
     ap.add_argument("--json", default="kaggle/runs/calibration.json")
@@ -233,7 +247,7 @@ def main(argv=None):
     rep["reliability"] = {"oof_raw": reliability_points(oof["p"], oof["y"]), "oof_cal": reliability_points(cal, oof["y"]),
                           "dev_raw": reliability_points(dev["p"], dev["y"]), "dev_cal": reliability_points(dev_cal, dev["y"])}
 
-    # 2. alarms: sight-threatening (grade >= 3) and referable (>= 2) at several thresholds, raw and calibrated probabilities
+    # 2. alarms: both flags at several thresholds (raw and calibrated)
     rep["alarms"] = {}
     for dsname, d, cali in (("APTOS OOF", oof, cal), ("EyePACS dev", dev, dev_cal)):
         for kname, k, frozen in (("sight-threatening", 3, ST_FROZEN), ("referable", 2, REF_FROZEN)):

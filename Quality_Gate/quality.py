@@ -39,7 +39,7 @@ def prepare_quality(img_rgb: np.ndarray, size: int = QUALITY_IMG_SIZE) -> np.nda
     contours, _ = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if contours:
         x, y, w, h = cv2.boundingRect(max(contours, key=cv2.contourArea))
-        # a very dark photo has almost nothing above the background: keep it whole, so it stays visibly dark
+        # keep a very dark photo whole, so it stays dark
         if w * h >= 0.2 * gray.size:
             img_rgb = img_rgb[y:y + h, x:x + w]
 
@@ -75,6 +75,7 @@ class QualityGate:
     """The quality model: load it once, then call predict() for each photo."""
 
     def __init__(self, model_path=None):
+        """Load the quality model file once and check that it is the quality model (224 x 224, 3 outputs)."""
         from retinograde_inference import default_path
 
         path = str(model_path or os.environ.get(MODEL_ENV) or default_path(DEFAULT_MODEL_PATH))
@@ -94,7 +95,7 @@ class QualityGate:
             raise ValueError(f"{path} expects {size}px and has {n_outputs} outputs; "
                              f"the gate needs {QUALITY_IMG_SIZE}px and 3")
 
-        # tf.function compiles the model call once: same numbers, much faster per photo
+        # compiled once: same numbers, faster
         input_spec = tf.TensorSpec([None, size, size, 3], tf.float32)
         self._forward = tf.function(lambda x: self.model(x, training=False), input_signature=[input_spec])
 

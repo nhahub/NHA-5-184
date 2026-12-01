@@ -57,6 +57,7 @@ def dataset(X, idx, y, w, batch, seed, training):
     size = X.shape[1]
 
     def load(batch_idx):
+        """Read one batch of images from the stored array (turned and flipped when training)."""
         order = np.argsort(batch_idx)
         images = np.empty((len(batch_idx), size, size, 3), np.uint8)
         images[order] = X[np.sort(batch_idx)]                # sorted reads are faster on a memory-mapped file
@@ -65,6 +66,7 @@ def dataset(X, idx, y, w, batch, seed, training):
         return images.astype(np.float32)
 
     def to_tensors(batch_idx, labels, weights):
+        """Turn the batch reader into a TensorFlow step and tell TensorFlow the image size."""
         images = tf.numpy_function(load, [batch_idx], tf.float32)
         images.set_shape([None, size, size, 3])
         return images, labels, weights
@@ -92,6 +94,7 @@ def run_seed(cfg, X, meta, seed):
         """After every epoch: macro-F1 on qval; remember the best weights; stop when it stops improving."""
 
         def on_epoch_end(self, epoch, logs=None):
+            """Called by Keras after every epoch: macro-F1 on qval, keep the best weights, stop early."""
             probs = D.predict_memmap(self.model, X, idx["qval"])
             score = Q.macro_f1(quality[idx["qval"]], probs.argmax(1))
             log.append({"phase": self.phase, "epoch": epoch, "qval_macro_f1": score, "loss": float(logs["loss"])})
@@ -111,7 +114,7 @@ def run_seed(cfg, X, meta, seed):
     T._compile(model, "softmax3", cfg["lr_head"])
     model.fit(train_ds, epochs=1 if cfg["quick_test"] else cfg["epochs_head"], callbacks=[keeper], verbose=2)
 
-    # phase 2: the whole backbone learns too, with a learning rate falling along a cosine curve
+    # phase 2: whole network learns, cosine learning rate
     keeper.phase = "finetune"
     best["wait"] = 0
     T._unfreeze(backbone, -1)

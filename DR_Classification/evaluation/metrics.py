@@ -21,8 +21,9 @@ N_CLASSES = 5
 CLASS_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative DR"]
 
 
-# ----------------------------------------------------------------------------- basics
+# --- basics ---
 def _as_int(a) -> np.ndarray:
+    """Any list or array of grades -> a flat array of whole numbers."""
     return np.asarray(a).astype(np.int64).ravel()
 
 
@@ -35,12 +36,8 @@ def confusion(y_true, y_pred, n_classes: int = N_CLASSES) -> np.ndarray:
 
 
 def qwk(y_true, y_pred, n_classes: int = N_CLASSES) -> float:
-    """Quadratic weighted kappa (same result as sklearn cohen_kappa_score(weights="quadratic")).
-
-    1 = perfect agreement, 0 = no better than chance. A mistake of d grades costs d squared,
-    so calling a grade 4 "grade 0" costs 16 times more than calling it "grade 3":
-        QWK = 1 - sum(cost * observed counts) / sum(cost * counts expected by chance)
-    """
+    """Quadratic weighted kappa: 1 = perfect, 0 = chance; a mistake of d grades costs d squared.
+    QWK = 1 - sum(cost * observed) / sum(cost * expected by chance)  (same as sklearn)."""
     cm = confusion(y_true, y_pred, n_classes).astype(np.float64)    # observed counts (true x predicted)
     n = cm.sum()
     if n == 0:
@@ -55,14 +52,17 @@ def qwk(y_true, y_pred, n_classes: int = N_CLASSES) -> float:
 
 
 def accuracy(y_true, y_pred) -> float:
+    """Share of images whose predicted grade is exactly right."""
     return float(np.mean(_as_int(y_true) == _as_int(y_pred)))
 
 
 def within1(y_true, y_pred) -> float:
+    """Share of images whose predicted grade is at most one grade away."""
     return float(np.mean(np.abs(_as_int(y_true) - _as_int(y_pred)) <= 1))
 
 
 def per_class_pr(y_true, y_pred, n_classes: int = N_CLASSES) -> dict:
+    """Recall and precision of every grade, and how many images each grade has."""
     cm = confusion(y_true, y_pred, n_classes)
     recall = cm.diagonal() / np.maximum(cm.sum(1), 1)
     precision = cm.diagonal() / np.maximum(cm.sum(0), 1)
@@ -80,6 +80,7 @@ def referable_metrics(y_true, y_pred, thr: int = 2):
 
 
 def binary_auc(y_bin, score) -> float:
+    """Area under the ROC curve for a yes/no question (NaN if only one answer occurs)."""
     y_bin = np.asarray(y_bin).astype(int).ravel()
     if y_bin.min() == y_bin.max():
         return float("nan")
@@ -87,8 +88,8 @@ def binary_auc(y_bin, score) -> float:
     return float(roc_auc_score(y_bin, np.asarray(score, dtype=np.float64).ravel()))
 
 
-# ----------------------------------------------------------------------------- cascade / ordinal helpers
-# Used only for v1 and the archived experiments (two-model cascade "A", ordinal model "C");
+# --- cascade / ordinal helpers ---
+# Only for v1 and the experiments (models A and C);
 # the final model uses argmax and the two flag thresholds.
 def cascade_predict(p1, p2, threshold: float = 0.3, prior=None, alpha: float = 0.0) -> np.ndarray:
     """v1 decision rule: grade 0 if p1 < threshold else argmax(p2 * prior**alpha) + 1."""
@@ -106,6 +107,7 @@ def cascade_probs5(p1, p2) -> np.ndarray:
 
 
 def expected_grade(probs5) -> np.ndarray:
+    """Average grade under the 5 probabilities (0 x P0 + 1 x P1 + ... + 4 x P4)."""
     probs5 = np.asarray(probs5, dtype=np.float64)
     return probs5 @ np.arange(probs5.shape[1], dtype=np.float64)
 
@@ -141,7 +143,7 @@ def fit_thresholds(y_true, score, init=DEFAULT_CUTS, n_rounds: int = 4, grid: in
     return cuts
 
 
-# ----------------------------------------------------------------------------- full report + CIs
+# --- full report + CIs ---
 def point_metrics(y_true, y_pred, score_dr=None, score_ref=None) -> dict:
     """All headline numbers for one prediction set.
     score_dr  : continuous score for 'any DR'    (p1, or 1 - P(grade 0))        -> any_dr_auc
@@ -199,6 +201,7 @@ def bootstrap_ci(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 10
 
 def full_report(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 1000,
                 seed: int = 0) -> dict:
+    """All main numbers for one set of predictions, with the confusion matrix and 95% confidence intervals."""
     rep = point_metrics(y_true, y_pred, score_dr, score_ref)
     rep["per_class"] = per_class_pr(y_true, y_pred)
     rep["confusion"] = confusion(y_true, y_pred).tolist()

@@ -15,7 +15,7 @@ from test_inference_v2 import fundus  # noqa: E402
 def test_prepare_quality_shape_and_crop():
     x = Q.prepare_quality(fundus(h=900, w=1300))
     assert x.shape == (224, 224, 3) and x.dtype == np.uint8
-    # the black border around the round retina is cropped: content touches the frame on at least two sides
+    # black border cropped: the eye touches 2+ sides
     g = x.max(2)
     assert (g[:, 0] > 20).any() or (g[0] > 20).any()
 

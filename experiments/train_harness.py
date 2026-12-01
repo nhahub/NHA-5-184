@@ -54,12 +54,12 @@ DEFAULTS = dict(
     tta=False,                # 4-view flip TTA at prediction time (candidate G)
     cascade_threshold=0.3,    # candidate A decision threshold (re-tuned on OOF by report.py)
     predict_test=False,       # Phase 3 only
-    train_fraction=1.0,       # <1: nested class-stratified subset of the fold's training images (learning curve)
-    extra_data=None,          # "eyepacs": add EyePACS rest images to every fold's training set (mixed training)
+    train_fraction=1.0,  # <1: learning-curve subset
+    extra_data=None,  # "eyepacs": mixed training
     extra_n=8000,             # EyePACS images per fold (class-stratified sample of the rtrain pool)
-    extra_val_weight=0.5,     # epoch selection score = (1-w) * QWK(APTOS fold-val) + w * QWK(EyePACS rval)
-    extra_val_max=800,        # EyePACS rval images scored per epoch (stratified subset, keeps epochs fast)
-    eval_eyepacs_dev=False,   # after training, score the EyePACS dev patients (never used for selection)
+    extra_val_weight=0.5,  # share of EyePACS QWK in the epoch score
+    extra_val_max=800,  # EyePACS check images per epoch
+    eval_eyepacs_dev=False,  # score EyePACS dev after training
     ft_stop_epoch=None,       # full-pool model: stop fine-tuning after this many epochs, keeping the
                               # learning-rate schedule of epochs_ft (= where the CV runs peaked)
     save_model=True,
@@ -69,7 +69,7 @@ DEFAULTS = dict(
 )
 
 
-# ----------------------------------------------------------------------------- pure helpers (testable locally)
+# --- pure helpers (testable locally) ---
 def run_id(cfg: dict, fold: int) -> str:
     part = "full" if fold < 0 else f"f{fold}"           # fold -1 = train on the whole training pool
     rid = f"{cfg['candidate']}_{part}_s{cfg['seed']}_{cfg['img_size']}"
@@ -128,7 +128,7 @@ def summarize_predictions(candidate: str, y_true, out: dict, cascade_threshold: 
     return res
 
 
-# ----------------------------------------------------------------------------- TF parts
+# --- TF parts ---
 def set_seeds(seed: int) -> None:
     import tensorflow as tf
     os.environ["PYTHONHASHSEED"] = str(seed)
@@ -371,7 +371,7 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
         "env": {"tf": tf.__version__, "python": platform.python_version(), "gpus": [g.name for g in gpus]},
         "duration_s": round(time.time() - t0, 1),
     }
-    # the full-pool model has no fold-val metrics -> separate file so report.py's CV tables stay clean
+    # full-pool model: own file name (no fold scores)
     with open(os.path.join(out_dir, "run.json" if fold >= 0 else "full_run.json"), "w") as f:
         json.dump(record, f, indent=2, default=float)
     if report:

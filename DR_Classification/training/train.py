@@ -44,7 +44,7 @@ DEFAULTS = dict(
     folds=[0],                  # which folds to train, one after the other; -1 = all training data
     seed=42,
     img_size=384,               # must equal the size of the stored image arrays
-    quick_test=False,           # True: 64 train / 48 check images, 1 + 1 epochs (to test the code quickly)
+    quick_test=False,  # True: tiny run to test the code
     batch_size=32,
     epochs_head=3, lr_head=1e-3,                        # phase 1: backbone frozen
     epochs_ft=15, lr_ft=1e-4, finetune_layers=-1,       # phase 2: -1 = the whole backbone
@@ -57,7 +57,7 @@ DEFAULTS = dict(
     extra_n=8000,               # how many EyePACS images (balanced over the grades)
     extra_val_weight=0.5,       # share of the EyePACS QWK in the best-epoch score
     extra_val_max=800,          # EyePACS check images scored after every epoch
-    eval_eyepacs_dev=False,     # after training, score the EyePACS dev patients (never used for choices)
+    eval_eyepacs_dev=False,  # score EyePACS dev after training (check only)
     ft_stop_epoch=None,         # all-data model: stop phase 2 after this many epochs
     save_model=True,
     weights="imagenet",
@@ -66,7 +66,7 @@ DEFAULTS = dict(
 )
 
 
-# ---------------------------------------------------------------- small helpers (no TensorFlow)
+# --- small helpers (no TensorFlow) ---
 def run_id(cfg: dict, fold: int) -> str:
     """Name of a run, e.g. B_f0_s42_384_mix (fold 0) or B_full_s42_384_mix (all data)."""
     part = "full" if fold < 0 else f"f{fold}"
@@ -115,7 +115,7 @@ def summarize_predictions(y_true, probs5) -> dict:
     }
 
 
-# ---------------------------------------------------------------- the model
+# --- the model ---
 def set_seeds(seed: int) -> None:
     """Same random numbers on every run."""
     import tensorflow as tf
@@ -164,6 +164,7 @@ def make_score_fn(X, val_idx, y_val, extra_val=None, extra_w: float = 0.0):
     """The score that picks the best epoch (higher = better):
     (1 - extra_w) * QWK on the APTOS fold + extra_w * QWK on the EyePACS check images."""
     def aptos_qwk(model):
+        """QWK of the model on the left-out APTOS fold."""
         return M.qwk(y_val, D.predict_memmap(model, X, val_idx).argmax(1))
 
     if not extra_val:
@@ -171,6 +172,7 @@ def make_score_fn(X, val_idx, y_val, extra_val=None, extra_w: float = 0.0):
     X_extra, idx_extra, y_extra = extra_val
 
     def mixed_score(model):
+        """Weighted mix of the APTOS QWK and the EyePACS QWK."""
         eyepacs_qwk = M.qwk(y_extra, D.predict_memmap(model, X_extra, idx_extra).argmax(1))
         return (1 - extra_w) * aptos_qwk(model) + extra_w * eyepacs_qwk
     return mixed_score
@@ -184,6 +186,7 @@ def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: 
         """After every epoch: compute the score, remember the best weights, stop when it stops improving."""
 
         def __init__(self, score, patience):
+            """Start with no best score yet."""
             super().__init__()
             self.score = score
             self.patience = patience
@@ -193,6 +196,7 @@ def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: 
             self.log = []
 
         def on_epoch_end(self, epoch, logs=None):
+            """Called by Keras after every epoch: score the model, keep the best weights, stop early."""
             loss = float((logs or {}).get("loss", float("nan")))
             if self.score is None:                  # all-data model: fixed epochs, nothing to choose on
                 self.log.append({"phase": self.phase, "epoch": epoch, "loss": loss})
@@ -225,7 +229,7 @@ def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: 
     _compile(model, kind, cfg["lr_head"])
     model.fit(train_ds, epochs=1 if quick else cfg["epochs_head"], callbacks=[keeper], verbose=2)
 
-    # phase 2: the backbone learns too, with a learning rate that falls along a cosine curve
+    # phase 2: whole network learns, cosine learning rate
     keeper.phase = "finetune"
     keeper.wait = 0
     _unfreeze(backbone, cfg["finetune_layers"])
@@ -245,7 +249,7 @@ def _code_version() -> str:
     return open(path).read().strip() if path else "unknown"
 
 
-# ---------------------------------------------------------------- one run
+# --- one run ---
 def add_eyepacs(cfg: dict, X, tr_idx, y_tr, fold: int):
     """Mixed training: the APTOS training images plus EyePACS images, and EyePACS check images."""
     X_eye, meta_eye = D.load_eyepacs("rest")
@@ -333,7 +337,7 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
                 "gpus": [gpu.name for gpu in tf.config.list_physical_devices("GPU")]},
         "duration_s": round(time.time() - start_time, 1),
     }
-    # the all-data model has no fold scores: a separate file name keeps the cross-validation tables clean
+    # all-data model: own file name (no fold scores)
     with open(os.path.join(out_dir, "run.json" if fold >= 0 else "full_run.json"), "w") as f:
         json.dump(record, f, indent=2, default=float)
     if report:

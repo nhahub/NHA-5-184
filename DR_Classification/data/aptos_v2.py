@@ -26,10 +26,10 @@ import pandas as pd
 IMAGES_FILE = "aptos_v2_u8.npy"
 META_FILE = "aptos_v2_meta.csv"
 KAGGLE_ROOTS = ("/kaggle/input", "/kaggle/working")
-BACKGROUND_MAX = 12.0   # a pixel whose brightest channel is <= 12 is background (black around the eye)
+BACKGROUND_MAX = 12.0  # darker pixels = black background
 
 
-# ----------------------------------------------------------------------------- locating inputs
+# --- locating inputs ---
 def data_roots():
     """Folders searched for inputs. Kaggle by default; elsewhere (e.g. Colab) set RG_DATA_ROOTS
     to a list of folders separated by os.pathsep (":" on Linux), e.g. "/content/data:/content/code"."""
@@ -74,23 +74,21 @@ def check_splits(meta: pd.DataFrame) -> None:
 
 
 def fold_indices(meta: pd.DataFrame, fold: int):
+    """Row numbers of the training images (all folds except `fold`) and of the check images (`fold`)."""
     tr = meta.index[(meta.split == "train") & (meta.fold != fold)].to_numpy()
     va = meta.index[(meta.split == "train") & (meta.fold == fold)].to_numpy()
     return tr, va
 
 
 def test_indices(meta: pd.DataFrame):
+    """Row numbers of the held-out test images."""
     return meta.index[meta.split == "test"].to_numpy()
 
 
-# ----------------------------------------------------------------------------- augmentation (numpy, seeded)
+# --- augmentation (numpy, seeded) ---
 def augment_batch(imgs: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """(B, S, S, 3) float32 images 0..255 -> randomly changed copies, for training.
-
-    Each image: flipped left-right (half the time), flipped up-down (half the time), turned by a random
-    multiple of 90 degrees, then contrast x 0.9..1.1 and brightness -10..+10. The background stays
-    black: the brightness change is applied inside the retina only (the v1 code lifted it to ~10).
-    """
+    """Random flips, quarter turns and small contrast/brightness changes for training.
+    The black background stays black (changes apply inside the retina only)."""
     out = np.empty_like(imgs)
     for j in range(len(imgs)):
         img = imgs[j]
@@ -114,13 +112,14 @@ def tta_views(imgs: np.ndarray):
     return [imgs, imgs[:, :, ::-1], imgs[:, ::-1, :], imgs[:, ::-1, ::-1]]
 
 
-# ----------------------------------------------------------------------------- tf.data
+# --- tf.data ---
 class StackedArrays:
     """Read several (N_i, S, S, 3) arrays/memmaps as ONE array without copying them.
     Index i < len(a0) reads a0[i], the next len(a1) indices read a1, and so on.
     Used for mixed training: APTOS images first (so APTOS indices stay valid), EyePACS after."""
 
     def __init__(self, *arrays):
+        """Remember the arrays and where each one starts in the combined numbering."""
         assert len({a.shape[1:] for a in arrays}) == 1, "all arrays need the same image size"
         self.arrays = arrays
         self.offsets = np.cumsum([0] + [len(a) for a in arrays])
@@ -128,9 +127,11 @@ class StackedArrays:
         self.dtype = arrays[0].dtype
 
     def __len__(self):
+        """Total number of images in all arrays together."""
         return self.shape[0]
 
     def __getitem__(self, idx):
+        """Read one image or a list of images, from whichever array they belong to."""
         if np.isscalar(idx):
             k = int(np.searchsorted(self.offsets, idx, side="right")) - 1
             return self.arrays[k][int(idx) - self.offsets[k]]
@@ -174,12 +175,14 @@ def make_dataset(X, indices, labels=None, sample_weights=None, batch_size: int =
         ds = ds.shuffle(len(indices), seed=seed, reshuffle_each_iteration=True)
 
     def _load(idx):
+        """Read one batch of images from the stored array (augmented when training)."""
         order = np.argsort(idx)                       # sorted reads are faster on memmap
         imgs = np.empty((len(idx), S, S, 3), np.float32)
         imgs[order] = X[np.sort(idx)]
         return augment_batch(imgs, aug_rng) if augment else imgs
 
     def load_batch(idx, *rest):
+        """Turn the batch reader into a TensorFlow step and tell TensorFlow the image size."""
         images = tf.numpy_function(_load, [idx], tf.float32)
         images.set_shape([None, S, S, 3])
         return (images, *rest) if rest else images

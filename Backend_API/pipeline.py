@@ -25,6 +25,7 @@ class RetinoPipeline:
 
     def __init__(self, model_path=None, quality_model_path=None, require_quality: bool = False,
                  use_gate: bool = True):
+        """Load the grading model, and the quality model unless it is switched off."""
         self.grader = RetinoGrade(model_path)
         self.gate = None
         if not use_gate:                        # only the tests switch the gate off
@@ -32,8 +33,7 @@ class RetinoPipeline:
         try:
             self.gate = Q.QualityGate(quality_model_path)
         except FileNotFoundError:
-            # the default quality model may be missing (the result then says quality was not checked),
-            # but a model file that was named explicitly must exist
+            # the default quality model may be missing; a named one must exist
             if require_quality or quality_model_path or os.environ.get(Q.MODEL_ENV):
                 raise
 

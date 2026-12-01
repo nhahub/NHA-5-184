@@ -74,6 +74,7 @@ def analyse(data: bytes, heatmap: str) -> dict:
 
 
 def image_from_data_url(url: str) -> np.ndarray:
+    """A picture sent by the API (PNG data URL) -> an RGB image to show on the page."""
     return np.array(Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB"))
 
 
@@ -94,13 +95,14 @@ def probability_chart(probs_percent: dict) -> alt.Chart:
 
 
 def shrink(img: np.ndarray) -> np.ndarray:
+    """Make a big photo smaller for display only (the API always gets the original)."""
     f = SHOWN_SIDE / max(img.shape[:2])
     return img if f >= 1 else cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
 
 
-# ------------------------------------------------------------------ page
+# --- page ---
 st.title("RetinoGrade - diabetic retinopathy grading")
-# .streamlit/config.toml is read only when the app is started from the project folder; without it Streamlit listens to the network
+# outside the project folder Streamlit would listen to the network
 if st.get_option("server.address") not in ("localhost", "127.0.0.1", "::1") and not os.environ.get("RG_ALLOW_NETWORK"):
     st.error("Stopped: other devices on the network could open this page. Start the app from the project folder, "
              "or add --server.address localhost to the command.")
@@ -141,11 +143,12 @@ if min(img.shape[:2]) < Q.MIN_SIDE:
     st.error(f"The image is too small ({img.shape[1]}×{img.shape[0]} px). Please upload the original photo.")
     st.stop()
 
-# the heatmap choice is read here (it is part of the API call); its radio button is drawn further down the page
+# heatmap choice (part of the API call); its button is further down
 choice = st.session_state.get("heatmap_choice", next(iter(HEATMAPS)))
 
 
 def call_api(heatmap: str):
+    """Ask the API about the photo; on any problem show a clear message and stop the page."""
     try:
         return analyse(data, heatmap)
     except requests.exceptions.ConnectionError:

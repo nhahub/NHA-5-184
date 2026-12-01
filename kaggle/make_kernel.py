@@ -50,51 +50,51 @@ SPECS = {
                        competitions=[APTOS], datasets=[CODE_DS, IDRID], kernels=[f"{USER}/rg-recon"]),
     "rg-train": dict(script="rg_train.ipynb", gpu=True, internet=True,      # internet: ImageNet weights
                      datasets=[CODE_DS], kernels=[f"{USER}/rg-data-v2"]),
-    # same trainer, reading the 384px arrays (build rg-data-v2 with --suffix 384 --config '{"img":384}')
+    # same trainer on the 384px arrays
     "rg-train-384": dict(script="rg_train.ipynb", gpu=True, internet=True,
                          datasets=[CODE_DS], kernels=[f"{USER}/rg-data-v2-384"]),
-    # headroom check 1+2: near-duplicates across folds + image stats + wrong-case gallery (train pool only)
+    # headroom checks 1+2 (train pool only)
     "rg-headroom": dict(script="rg_headroom.ipynb", gpu=False, internet=True, competitions=[APTOS], datasets=[CODE_DS],
                         kernels=[f"{USER}/rg-data-v2"] + [f"{USER}/rg-train-b-s{s}" for s in (42, 7, 1234)]),
-    # headroom check 4: EyePACS dev patients, prediction only (CPU); test patients listed, never opened
+    # headroom check 4: EyePACS dev, prediction only
     "rg-eyepacs-dev": dict(script="rg_eyepacs_dev.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS, EYEPACS_HIRES],
                            kernels=[f"{USER}/rg-recon", f"{USER}/rg-train-b-s42", f"{USER}/rg-train-384-b-pilot"]),
-    # EyePACS rest (training) + dev (scoring only) arrays for mixed training; test patients never opened
+    # EyePACS arrays for mixed training (no test patients)
     "rg-eyepacs-data": dict(script="rg_eyepacs_data.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                             kernels=[f"{USER}/rg-recon", f"{USER}/rg-eyepacs-dev"]),
-    # mixed APTOS + EyePACS training at 384 (also scores EyePACS dev patients at the end of each fold)
+    # mixed APTOS + EyePACS training at 384
     "rg-train-mix": dict(script="rg_train.ipynb", gpu=True, internet=True, datasets=[CODE_DS],
                          kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-data"]),
-    # ONE-SHOT test evaluation (APTOS test, IDRiD, EyePACS test patients); model kernels come from the config
+    # the ONE-TIME test (APTOS, IDRiD, EyePACS)
     "rg-final-test": dict(script="rg_final_test.ipynb", gpu=True, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                           kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-dev", f"{USER}/rg-recon"]),
-    # score trained models on EyePACS dev patients (CPU, prediction only); model kernels come from the config
+    # score models on EyePACS dev (prediction only)
     "rg-score-dev": dict(script="rg_score_dev.ipynb", gpu=False, internet=False, datasets=[CODE_DS],
                          kernels=[f"{USER}/rg-eyepacs-data"]),
     # same one-shot test on CPU (used when the GPU queue is stuck; ~1.5 h)
     "rg-final-test-cpu": dict(script="rg_final_test.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                               kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-dev", f"{USER}/rg-recon"]),
-    # EyeQ quality labels: are they attached to the right pictures in the hi-res mirror? (CPU; no test patients)
+    # check the EyeQ labels match the right pictures
     "rg-eyeq-verify": dict(script="rg_eyeq_verify.ipynb", gpu=False, internet=False, datasets=[EYEPACS, EYEPACS_HIRES],
                            kernels=[f"{USER}/rg-recon"]),
-    # image-quality gate: arrays (CPU; no test patients) and training (GPU, 3 seeds)
+    # quality gate: data (CPU), training (GPU)
     "rg-quality-data": dict(script="rg_quality_data.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                             kernels=[f"{USER}/rg-recon"]),
     "rg-quality-train": dict(script="rg_quality_train.ipynb", gpu=True, internet=True, datasets=[CODE_DS],
                              kernels=[f"{USER}/rg-quality-data"]),
-    # end-to-end check of the deployed quality gate on raw photos (CPU; dev patients only)
+    # end-to-end check of the quality gate
     "rg-quality-check": dict(script="rg_quality_check.ipynb", gpu=False, internet=False,
                              datasets=[CODE_DS, EYEPACS_HIRES, FINAL_MODEL], kernels=[f"{USER}/rg-quality-train"]),
-    # Grad-CAM on the real v2 model (EyePACS dev gallery, sanity checks) + IDRiD lesion validation (CPU)
+    # Grad-CAM checks + IDRiD lesion validation
     "rg-gradcam": dict(script="rg_gradcam.ipynb", gpu=False, internet=False,
                        datasets=[CODE_DS, EYEPACS_HIRES, IDRID, FINAL_MODEL]),
-    # end-to-end check of the v2 inference code with the real model (CPU; train pool + EyePACS dev only)
+    # end-to-end check of the inference code
     "rg-infer-check": dict(script="rg_infer_check.ipynb", gpu=False, internet=False, competitions=[APTOS],
                            datasets=[CODE_DS, EYEPACS_HIRES, FINAL_MODEL], kernels=[f"{USER}/rg-data-v2-384"]),
     # CPU latency of the deployed path at 224 vs 384 (no GPU, no internet)
     "rg-latency": dict(script="rg_latency.py", gpu=False, internet=False, competitions=[APTOS], datasets=[CODE_DS],
                        kernels=[f"{USER}/rg-data-v2", f"{USER}/rg-train-b-s42", f"{USER}/rg-train-384-b-pilot"]),
-    # re-scoring saved models; no internet (weights come from the rg-train-* kernel outputs)
+    # re-score saved models (TTA)
     "rg-predict": dict(script="rg_predict.ipynb", gpu=True, internet=False, datasets=[CODE_DS],
                        kernels=[f"{USER}/rg-data-v2"] + [f"{USER}/rg-train-b-s{s}" for s in (42, 7, 1234)]),
 }
@@ -124,7 +124,7 @@ def _tree_hash(folder: str) -> str:
 def stage_code() -> str:
     out = os.path.join(BUILD, "code")
     shutil.rmtree(out, ignore_errors=True)
-    # the archive keeps the name "src" (the Kaggle jobs look for src.zip); inside it, one folder per part
+    # archive named "src" (jobs look for src.zip), one folder per part
     for part in CODE_PARTS:
         shutil.copytree(os.path.join(ROOT, part), os.path.join(out, "src", part),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

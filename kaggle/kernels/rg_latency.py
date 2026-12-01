@@ -47,8 +47,8 @@ def worker(img: int, threads: int, mode: str):
     from model_io import load_model
     model = load_model(D.find_file(f"B_f0_s42_{img}_model.keras"))
     meta = pd.read_csv(D.find_file("aptos_v2_meta.csv"))
-    # fold-0 validation images of the train pool (test split untouched): the fold-0 model never trained on
-    # them and its GPU predictions are stored in oof_preds.npz -> ground truth for the CPU outputs
+    # fold-0 check images (no test data); their stored GPU
+    # predictions are the reference for the CPU outputs
     ids = meta.id_code[(meta.split == "train") & (meta.fold == 0)].iloc[:N_IMAGES + WARMUP].tolist()
     oof = np.load(glob.glob(f"{INPUT}/**/B_f0_s42_{img}/oof_preds.npz", recursive=True)[0])
     gpu = dict(zip(oof["id_code"].astype(str), oof["probs5"]))

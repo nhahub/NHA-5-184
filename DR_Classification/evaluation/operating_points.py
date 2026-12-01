@@ -37,7 +37,7 @@ TASKS = (2, 3)                       # referable (>=2), sight-threatening (>=3)
 SPECS = (0.95, 0.90)
 
 
-# ----------------------------------------------------------------------------- data
+# --- data ---
 def load_oof(runs_dir: str, cand: str, seed: int, suffix: str = "", img: int = 224) -> dict:
     """Stitch the 5 fold-val files of one (candidate, seed) into OOF arrays sorted by id_code.
     suffix="_tta" loads the re-scored TTA predictions written by experiments/predict.py."""
@@ -64,12 +64,13 @@ def load_oof(runs_dir: str, cand: str, seed: int, suffix: str = "", img: int = 2
 
 
 def score_for(d: dict, k: int, b_score: str = "pk") -> np.ndarray:
+    """The score used for 'grade >= k': P(grade >= k) by default, or the expected grade."""
     if "s" in d:
         return d["s"]
     return d["probs5"][:, k:].sum(1) if b_score == "pk" else d["E"]
 
 
-# ----------------------------------------------------------------------------- operating points
+# --- operating points ---
 def thr_at_spec(score_neg: np.ndarray, spec: float) -> float:
     """Smallest threshold t with  mean(score_neg < t) >= spec  (positive call = score >= t)."""
     s = np.sort(score_neg)
@@ -80,24 +81,29 @@ def thr_at_spec(score_neg: np.ndarray, spec: float) -> float:
 
 
 def sens_spec(y_bin, score, t):
+    """Sensitivity and specificity when every score >= t is called positive."""
     pos = score >= t
     return float(pos[y_bin].mean()), float((~pos[~y_bin]).mean())
 
 
 def oracle_sens_at_spec(y_bin, score, spec):
+    """Sensitivity at a target specificity, with the threshold chosen on the same images (optimistic)."""
     return sens_spec(y_bin, score, thr_at_spec(score[~y_bin], spec))
 
 
 def crossfit_sens_at_spec(y_bin, score, fold, spec):
+    """Sensitivity and specificity with each fold's threshold chosen on the OTHER folds (honest)."""
     pos = np.zeros(len(y_bin), bool)
     for f in np.unique(fold):
         tr, te = fold != f, fold == f
+        # threshold from the other folds' healthy eyes
         t = thr_at_spec(score[tr & ~y_bin], spec)
         pos[te] = score[te] >= t
     return float(pos[y_bin].mean()), float((~pos[~y_bin]).mean())
 
 
 def task_metrics(y, score, fold, k):
+    """AUC and sensitivities at the target specificities for one question 'grade >= k'."""
     yb = y >= k
     out = {"auc": M.binary_auc(yb.astype(int), score)}
     for sp in SPECS:
@@ -106,8 +112,9 @@ def task_metrics(y, score, fold, k):
     return out
 
 
-# ----------------------------------------------------------------------------- analysis
+# --- analysis ---
 def analyse(runs_dir: str, n_boot: int = 2000, seed: int = 0, b_score: str = "pk") -> dict:
+    """Compare model B and model C on the same images at the same specificity, with bootstrap intervals."""
     B = {s: load_oof(runs_dir, "B", s) for s in SEEDS}
     C = {s: load_oof(runs_dir, "C", s) for s in SEEDS}
     for s in SEEDS:     # identical images, labels and folds -> paired comparison is valid
@@ -127,7 +134,7 @@ def analyse(runs_dir: str, n_boot: int = 2000, seed: int = 0, b_score: str = "pk
             per_seed["B"][s] = task_metrics(y, score_for(B[s], k, b_score), fold, k)
             per_seed["C"][s] = task_metrics(y, score_for(C[s], k), fold, k)
 
-        # per-(seed, fold) paired differences (AUC and oracle sensitivity inside the fold)
+        # paired differences per seed and fold
         fold_diffs = {"auc": [], "sens@0.95": [], "sens@0.9": []}
         for s in SEEDS:
             for f in range(5):
@@ -138,7 +145,7 @@ def analyse(runs_dir: str, n_boot: int = 2000, seed: int = 0, b_score: str = "pk
                 for sp in SPECS:
                     fold_diffs[f"sens@{sp}"].append(oracle_sens_at_spec(yb, sc, sp)[0] - oracle_sens_at_spec(yb, sb, sp)[0])
 
-        # paired image bootstrap of the seed-averaged difference (oracle metrics; threshold refit per resample)
+        # paired bootstrap of the seed-averaged difference
         boots = {k2: [] for k2 in ("auc", "sens@0.95", "sens@0.9")}
         for idx in boot_idx:
             yb = y[idx] >= k
@@ -165,6 +172,7 @@ def analyse(runs_dir: str, n_boot: int = 2000, seed: int = 0, b_score: str = "pk
 
 
 def render(res: dict) -> str:
+    """The comparison as markdown tables."""
     L = [f"### B vs C at matched operating points (OOF, n={res['n']}, 3 seeds; B score = "
          f"{'P(grade>=k)' if res['b_score'] == 'pk' else 'expected grade'})", ""]
     names = {2: "referable (>=2)", 3: "sight-threatening (>=3)"}
@@ -189,6 +197,7 @@ def render(res: dict) -> str:
 
 
 def main(argv=None):
+    """Command line: run the comparison and print the tables."""
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", default="kaggle/runs")
     ap.add_argument("--n-boot", type=int, default=2000)

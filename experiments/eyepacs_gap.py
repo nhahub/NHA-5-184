@@ -76,7 +76,7 @@ def main(argv=None):
     y, patient, quality = y[ok], patient[ok], quality[ok]
     models = {k: v[ok] for k, v in models.items()}
 
-    # APTOS reference: B seed-42 OOF (each image scored by the fold model that did not train on it)
+    # APTOS reference: B seed-42 out-of-fold
     ap_ = load_oof(a.runs, "B", 42)
     print(f"### Domain gap: APTOS CV → EyePACS dev (n={len(y)} images, {len(np.unique(patient))} patients; "
           f"grades {np.bincount(y, minlength=5).tolist()}; dropped {int((~ok).sum())} unreadable)\n")
