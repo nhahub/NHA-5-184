@@ -10,8 +10,8 @@ python -m venv .venv-app
 .venv-app\Scripts\activate                      # Windows   (Linux/macOS: source .venv-app/bin/activate)
 pip install -r requirements-app.txt             # TensorFlow 2.21, Keras 3.13, Streamlit 1.48, ...
 ```
-Put the two model files in `models/` (not in the repo; see `models/README.md`), or point to them with
-`set RG_MODEL=...` and `set RG_QUALITY_MODEL=...`. Then start **two terminals, both from the project folder**:
+The two model files come with the clone, in `models/` (see `models/README.md`). To use other copies, set
+`RG_MODEL=...` and `RG_QUALITY_MODEL=...`. Then start **two terminals, both from the project folder**:
 ```bash
 uvicorn API:app --host 127.0.0.1 --port 8000          # terminal 1: the API loads the models (wait for "startup complete")
 streamlit run app/streamlit_app.py                    # terminal 2: the page

@@ -70,7 +70,7 @@ cd Diabetic-Retinopathy-Project
 python -m venv .venv
 # Windows: .venv\Scripts\activate      Linux/macOS: source .venv/bin/activate
 pip install -r requirements-local.txt
-python -m pytest              # 84 tests, all synthetic data (19 more run where TensorFlow and the model files are present)
+python -m pytest              # 84 tests, all synthetic data (32 more run where TensorFlow and FastAPI are installed)
 ```
 
 Training and evaluation run on **Kaggle** (private jobs), not on a laptop. See [`kaggle/README.md`](kaggle/README.md). `requirements.txt` pins the Kaggle environment (TensorFlow 2.21.0 / Keras 3.13.2), which the saved models need.
@@ -86,15 +86,15 @@ python src/evaluation/final_test.py --preds kaggle/runs/rg-final-test-cpu/final_
 
 ```bash
 pip install -r requirements-app.txt              # TensorFlow 2.21 + FastAPI + Streamlit (Python 3.11-3.13)
-# put both model files in models\ (see models/README.md), then, from the project folder:
+# both model files come with the clone (models/), then, from the project folder:
 uvicorn API:app --host 127.0.0.1 --port 8000     # terminal 1: the API (the only place the models run)
 streamlit run app/streamlit_app.py               # terminal 2: the page, localhost only
 ```
-Model files are not in the repository; [`models/README.md`](models/README.md) says where they are. Details: [`docs/components/app.md`](docs/components/app.md) and [`docs/components/api.md`](docs/components/api.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
+The two model files the app needs are in [`models/`](models/README.md). Details: [`docs/components/app.md`](docs/components/app.md) and [`docs/components/api.md`](docs/components/api.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
 
 ## Data and rules
 
-- **Nothing in this repo contains images, datasets or model files.** APTOS 2019 and EyePACS are Kaggle competition data (non-commercial, **no redistribution**). They are used only inside private Kaggle jobs. See [`data/README.md`](data/README.md).
+- **Nothing in this repo contains images or datasets.** The only model files are the two the app needs (`models/`) and the archived v1 file. APTOS 2019 and EyePACS are Kaggle competition data (non-commercial, **no redistribution**). They are used only inside private Kaggle jobs. See [`data/README.md`](data/README.md).
 - Models live as private Kaggle outputs / datasets ([`models/README.md`](models/README.md)).
 - Never commit credentials. The Kaggle token stays in `~/.kaggle/`; for Colab it is typed at runtime and deleted.
 

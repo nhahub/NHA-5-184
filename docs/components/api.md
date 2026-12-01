@@ -5,7 +5,7 @@
 The first version was written by a teammate (FastAPI backend in `nhahub/NHA-5-184`, extended in `omar-khaled67/DR-project-1.2`). On 2026-12-01 it was completed: it now uses the same verified code as the rest of the project (`src/pipeline.py`, `src/review.py`, `src/explain/gradcam.py`) and keeps the teammate's response keys (`quality`, `dr`, `gradcam`).
 
 ## How to run
-From the project folder, with `requirements-app.txt` installed and both model files in `models/` (see `models/README.md`):
+From the project folder, with `requirements-app.txt` installed (both model files come with the clone, in `models/`; see `models/README.md`):
 ```bash
 uvicorn API:app --host 127.0.0.1 --port 8000
 ```

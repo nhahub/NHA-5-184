@@ -1,4 +1,6 @@
-# Models (no model files are stored in this repo except the archived v1 file in `archive/v1/model/`)
+# Models
+
+**In short:** the two files the app needs are in this folder of the repo: `B_full_s42_384_mix_model.keras` (grading, 81 MB) and `quality_b0_224.keras` (quality gate, 17 MB). Besides them, only the archived v1 file in `archive/v1/model/` is stored. All other model files stay on Kaggle.
 
 **Current model: v2** (section at the end). Everything above it describes v1 and is kept for reference.
 
@@ -15,10 +17,10 @@ Never overwrite these; new models get new names (`*_v2`). Record file hashes in 
 - sha256 hashes: `docs/experiments.md` → "Model artifacts".
 
 ## Quality gate (2026-11-22)
-- `quality_b0_224.keras` (17 MB) — EfficientNetB0 224px, 3 classes (Good / Usable / Reject). Private Kaggle job `rg-quality-train`, file `quality_b0_224_s42.keras` (81 MB because it keeps optimizer state). The local copy is the same weights without optimizer state (predictions identical). sha256 of the local copy starts `9d9bbb07dbab46a1`. Set `RG_QUALITY_MODEL` to its path, or keep the default `models/quality_b0_224.keras`.
+- `quality_b0_224.keras` (17 MB) — EfficientNetB0 224px, 3 classes (Good / Usable / Reject). Private Kaggle job `rg-quality-train`, file `quality_b0_224_s42.keras` (81 MB because it keeps optimizer state). The local copy is the same weights without optimizer state (predictions identical). sha256 of the local copy starts `9d9bbb07dbab46a1`. It is in this repo (`models/quality_b0_224.keras`, added 2026-12-01) and in the private Kaggle dataset `omarashour206/rg-quality-model`. Set `RG_QUALITY_MODEL` to another path only if you use a different copy.
 
 ## v2 (final, frozen 2026-11-21)
-- `B_full_s42_384_mix_model.keras` (81 MB) — EfficientNetB0 5-class, 384×384, APTOS + EyePACS. Private Kaggle dataset
+- `B_full_s42_384_mix_model.keras` (81 MB) — EfficientNetB0 5-class, 384×384, APTOS + EyePACS. In this repo (`models/`, since the upstream merge of 2026-11-30) and in the private Kaggle dataset
   `omarashour206/rg-final-model` (trained on Colab, TF 2.21). Settings: `docs/frozen_config.json`.
 - Fold models `B_f{0..4}_s42_384_mix_model.keras` — outputs of kernels `rg-train-mix-b-pilot` (folds 0–1) and `rg-train-mix-b-s42` (folds 2–4).
 - Load with `src/model_io.load_model` (as saved; do not convert to float32 — see that file).
