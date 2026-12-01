@@ -1,5 +1,6 @@
-"""Streamlit app smoke tests. Need Streamlit + TensorFlow + the v2 model file (the `.venv-tf` environment);
-skipped otherwise. No real photos: synthetic fundus-like images and garbage bytes."""
+"""Streamlit app smoke tests. Need Streamlit + FastAPI + TensorFlow + the v2 model file (the `.venv-tf` environment);
+skipped otherwise. The page's calls to the API are sent to the real API (API.py) inside the test process, so no
+server has to run. No real photos: synthetic fundus-like images and garbage bytes."""
 import os
 import sys
 
@@ -14,6 +15,10 @@ from test_inference_v2 import fundus  # noqa: E402
 
 pytest.importorskip("tensorflow")
 pytest.importorskip("streamlit")
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")                                    # needed by FastAPI's TestClient
+import requests  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import retinograde_inference as R  # noqa: E402
@@ -23,27 +28,34 @@ pytestmark = pytest.mark.skipif(not os.path.isfile(MODEL), reason="real v2 model
 APP = os.path.join(ROOT, "app", "streamlit_app.py")
 
 
+@pytest.fixture(autouse=True)
+def api_in_process(monkeypatch):
+    """requests.post(<API_URL>/predict, ...) from the page goes to the real API app, in this process."""
+    monkeypatch.setenv("RG_API_LAZY", "1")
+    monkeypatch.setenv(R.MODEL_ENV, MODEL)
+    sys.path.insert(0, ROOT)
+    import API
+    client = TestClient(API.app, raise_server_exceptions=False)
+
+    def post(url, files=None, params=None, timeout=None):
+        return client.post("/" + url.split("/", 3)[3], files=files, params=params)
+    monkeypatch.setattr(requests, "post", post)
+
+
 def run(data=None, gate=False):
     """gate=False switches the quality gate off, so the tests do not depend on the gate's opinion of a drawing."""
-    os.environ["RG_APP_TEST"] = "1"
-    os.environ[R.MODEL_ENV] = MODEL
-    os.environ["RG_APP_TEST_NO_GATE"] = "" if gate else "1"
+    import streamlit as st
     from streamlit import config
+    os.environ["RG_APP_TEST"] = "1"
+    os.environ["RG_APP_TEST_NO_GATE"] = "" if gate else "1"
     if not config.get_option("server.address"):                # pytest was started outside the project folder
         config.set_option("server.address", "localhost")
-    if run.gate != gate:                                       # the pipeline is cached: reload it when the setting changes
-        import streamlit as st
-        st.cache_resource.clear()
-        st.cache_data.clear()
-        run.gate = gate
+    st.cache_data.clear()                                      # every test asks the API again
     at = AppTest.from_file(APP, default_timeout=300)
     if data is not None:
         at.session_state["test_bytes"] = data
     at.run()
     return at
-
-
-run.gate = None
 
 
 def png(img):
@@ -68,15 +80,15 @@ def test_photo_gives_grade_flags_probabilities_and_disclaimer():
     assert len(at.metric) == 3                                # confidence, referable, sight-threatening
     labels = {m.label for m in at.metric}
     assert {"Calibrated confidence", "Referable DR (grade ≥ 2)", "Sight-threatening DR (grade ≥ 3)"} == labels
-    assert "heatmap" in t.lower() or "Grad-CAM" in t
-    assert "Image quality" in t or "quality" in t.lower()
+    assert "Grad-CAM" in t and len(at.get("imgs")) == 3        # uploaded photo, prepared image, heatmap
 
 
-def test_heatmap_toggle_does_not_crash():
+def test_heatmap_toggle_asks_the_api_for_the_other_map():
     at = run(png(fundus(h=900, w=1200, seed=3)))
     assert at.radio[0].value == "Referral decision (grade ≥ 2)"      # the more reliable map is the default
     at.radio[0].set_value("Predicted grade").run()
-    assert not at.exception
+    assert not at.exception and len(at.metric) == 3
+    assert "Heatmap: predicted grade" in str(at.get("imgs")[2].proto)
 
 
 @pytest.mark.parametrize("data,expected", [
@@ -91,7 +103,7 @@ def test_bad_files_are_explained_not_crashed(data, expected):
     assert not at.exception and any(expected in e.value for e in at.error)
 
 
-def test_huge_file_is_refused(monkeypatch):
+def test_huge_file_is_refused():
     at = run(b"\0" * (26 * 1024 * 1024))
     assert not at.exception and any("larger than" in e.value for e in at.error)
 
@@ -107,7 +119,7 @@ def test_rejected_photo_shows_no_grade():
     assert not at.exception
     assert any("too low to grade" in e.value for e in at.error)
     import re
-    assert not at.metric and re.search(r"Grade d -", text(at)) is None    # the sidebar only lists the grade names
+    assert not at.metric and re.search(r"Grade \d -", text(at)) is None    # the sidebar only lists the grade names
 
 
 def test_page_shows_no_technical_json_and_no_internal_status():
@@ -134,17 +146,30 @@ def test_confidence_is_never_shown_as_100_percent(monkeypatch):
     assert [m.value for m in at.metric if m.label == "Calibrated confidence"] == [">99%"]
 
 
-def test_a_crash_in_the_analysis_is_explained(monkeypatch):
-    import streamlit as st
-    from pipeline import RetinoPipeline
-    st.cache_data.clear()
+def test_review_notice_is_shown_when_the_rule_fires(monkeypatch):
+    import review
+    real = review.assess
+    monkeypatch.setattr(review, "assess", lambda *a, **k: {**real(*a, **k), "needs_review": True,
+                                                            "reasons": ["The referral decision is borderline."]})
+    at = run(png(fundus(h=1200, w=1600)))
+    assert any("Needs human review" in e.value and "borderline" in e.value for e in at.error)
 
+
+def test_a_crash_in_the_api_is_explained(monkeypatch):
     def boom(self, source):
         raise RuntimeError("secret path C:/x")
-    monkeypatch.setattr(RetinoPipeline, "predict", boom)
+    monkeypatch.setattr(R.RetinoGrade, "predict", boom)
     at = run(png(fundus(h=700, w=900, seed=11)))
     assert not at.exception and any("could not be analysed" in e.value for e in at.error)
     assert "secret path" not in text(at)
+
+
+def test_api_not_running_says_how_to_start_it(monkeypatch):
+    def refused(*a, **k):
+        raise requests.exceptions.ConnectionError("refused")
+    monkeypatch.setattr(requests, "post", refused)
+    at = run(png(fundus(h=700, w=900, seed=13)))
+    assert not at.exception and any("not running" in e.value and "uvicorn API:app" in e.value for e in at.error)
 
 
 def test_page_refuses_to_run_open_to_the_network(monkeypatch):

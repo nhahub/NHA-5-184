@@ -85,12 +85,12 @@ python src/evaluation/final_test.py --preds kaggle/runs/rg-final-test-cpu/final_
 ## Demo app (CPU)
 
 ```bash
-pip install -r requirements-app.txt              # TensorFlow 2.21 + Streamlit (Python 3.11-3.13)
-set RG_MODEL=models\B_full_s42_384_mix_model.keras
-set RG_QUALITY_MODEL=models\quality_b0_224.keras
-streamlit run app/streamlit_app.py               # localhost only
+pip install -r requirements-app.txt              # TensorFlow 2.21 + FastAPI + Streamlit (Python 3.11-3.13)
+# put both model files in models\ (see models/README.md), then, from the project folder:
+uvicorn API:app --host 127.0.0.1 --port 8000     # terminal 1: the API (the only place the models run)
+streamlit run app/streamlit_app.py               # terminal 2: the page, localhost only
 ```
-Model files are not in the repository; [`models/README.md`](models/README.md) says where they are. Details: [`docs/components/app.md`](docs/components/app.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
+Model files are not in the repository; [`models/README.md`](models/README.md) says where they are. Details: [`docs/components/app.md`](docs/components/app.md) and [`docs/components/api.md`](docs/components/api.md). Components: [inference](docs/components/inference.md) · [Grad-CAM](docs/components/gradcam.md) · [quality gate](docs/components/quality_gate.md) · [calibration & review](docs/components/calibration_review.md).
 
 ## Data and rules
 
