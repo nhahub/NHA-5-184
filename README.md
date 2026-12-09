@@ -63,6 +63,8 @@ The final model, **B384-mix-v2**, was frozen on 21 Nov 2026 (commit `86f7381`) a
 - **Quality gate:** **94.2%** accuracy on 1,199 photos of patients it never saw. It stops 89% of the photos rated Reject and wrongly refuses 1.2% of the gradable ones.
 - **Grad-CAM check on IDRiD lesion masks:** the hottest point of the heatmap lands on a real lesion in **32.1%** of photos. Chance would give 4.8%.
 
+**Full technical report:** [PDF](docs/report/RetinoGrade_AI_Technical_Report.pdf) · [Word](docs/report/RetinoGrade_AI_Technical_Report.docx)
+
 Full tables: [`docs/test_results.md`](docs/test_results.md) · model report: [`docs/v2_model_report.md`](docs/v2_model_report.md) · every experiment: [`docs/experiments.md`](docs/experiments.md)
 
 ---
