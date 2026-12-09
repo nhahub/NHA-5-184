@@ -8,3 +8,10 @@ gatherUsageStats = false
 [client]
 # no "Deploy" button: this page must not be published by accident
 toolbarMode = "viewer"
+[theme]
+# light teal look, the same colours as the technical report
+base = "light"
+primaryColor = "#0F8B80"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F2F7F6"
+textColor = "#1F2933"
