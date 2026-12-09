@@ -1,12 +1,3 @@
-# =====================================================================
-# RetinoGrade AI - Stage 2: DR Severity (Grade 1-4) + Cascade Evaluation
-# TensorFlow / Keras + EfficientNetB0
-# كل "Cell" تحت تتنسخ في خلية منفصلة في Kaggle Notebook وتتشغل بالترتيب
-# =====================================================================
-
-
-# ============================== Cell 1 ===============================
-# الإعدادات
 import os, shutil, random
 import numpy as np
 import tensorflow as tf
@@ -19,7 +10,6 @@ from tensorflow.keras.callbacks import Callback, ModelCheckpoint, EarlyStopping
 from sklearn.metrics import (cohen_kappa_score, classification_report,
                              ConfusionMatrixDisplay)
 
-# ثيم غامق كامل: خلفية سودا + كتابة بيضا (لازم الاتنين مع بعض عشان الأرقام وأسماء الفئات تبان)
 plt.rcParams.update({
     'figure.facecolor': 'black', 'axes.facecolor': 'black', 'savefig.facecolor': 'black',
     'text.color': 'white', 'axes.labelcolor': 'white', 'axes.edgecolor': 'white',
@@ -30,17 +20,15 @@ SEED = 42
 random.seed(SEED); np.random.seed(SEED); tf.keras.utils.set_random_seed(SEED)
 
 DATA_DIR    = "/kaggle/input/datasets/omarashour206/aptos2019-preprocessed-dataset"
-STAGE1_FILENAMES = ["stage1_v1.keras", "best_binary_dr_model.keras"]   # Cell 8 بيدوّر بالترتيب ده (النسخة الثابتة الأول)
-SEARCH_ROOTS = ["/kaggle/working", "/kaggle/input"]  # الأماكن اللي بندوّر فيها على الموديل
-CLASS_WEIGHT_POWER = 1.0   # 1.0 = balanced كامل (اللي اتجرب) | 0.5 = أخف | 0.0 = من غير أوزان
+STAGE1_FILENAMES = ["stage1_v1.keras", "best_binary_dr_model.keras"]
+SEARCH_ROOTS = ["/kaggle/working", "/kaggle/input"]
+CLASS_WEIGHT_POWER = 1.0
 
-# --- Fine-tuning من موديل EyePACS المتدرّب (ناتج eyepacs_pretrain_stage2.py) ---
-PRETRAINED_STAGE2 = None   # حطوا مسار الموديل، مثال: "/kaggle/input/datasets/<user>/eyepacs-stage2-pretrained/eyepacs_stage2_pretrained.keras"
-AUGMENT = False            # True = Augmentation (flip/rotate) وقت التدريب (فعّلوه مع الـ Pretrained)
-FINETUNE_LAYERS = 30       # عدد آخر الطبقات اللي بتتفك في المرحلة ب (مع الـ Pretrained حطوا 100000 = كلها)
-LR_B = 1e-5                # معدل تعلم المرحلة ب (مع الـ Pretrained: 2e-5)
+PRETRAINED_STAGE2 = None
+AUGMENT = False
+FINETUNE_LAYERS = 30
+LR_B = 1e-5
 
-# كل تجربة بتتحفظ باسم ملف مختلف، فالموديلات القديمة مش بتتمسح
 if PRETRAINED_STAGE2:
     STAGE2_PATH = "/kaggle/working/best_severity_model_eyepacs_ft.keras"
 elif CLASS_WEIGHT_POWER == 1.0:
@@ -48,15 +36,13 @@ elif CLASS_WEIGHT_POWER == 1.0:
 else:
     STAGE2_PATH = f"/kaggle/working/best_severity_model_pow{CLASS_WEIGHT_POWER}.keras"
 BATCH_SIZE  = 32
-WEIGHTS     = "imagenet"   # لازم Internet يبقى On في Session options
-QUICK_TEST  = False        # True = اختبار دخان سريع (عينة صغيرة + Epoch واحد)
+WEIGHTS     = "imagenet"
+QUICK_TEST  = False
 
 print("TF:", tf.__version__)
 print("GPU:", tf.config.list_physical_devices("GPU"))
 
 
-# ============================== Cell 2 ===============================
-# تحميل الداتا وتجهيز داتا Stage 2 (الصور المصابة فقط: Grade 1-4)
 X_train = np.load(os.path.join(DATA_DIR, "X_train.npy"), mmap_mode="r")
 y_train_full = np.load(os.path.join(DATA_DIR, "y_train.npy")).astype(np.int32)
 X_val = np.load(os.path.join(DATA_DIR, "X_val.npy"), mmap_mode="r")
@@ -69,7 +55,7 @@ if QUICK_TEST:
     tr_idx = np.sort(rng.choice(tr_idx, 64, replace=False))
     va_idx = np.sort(rng.choice(va_idx, 32, replace=False))
 
-y_tr = y_train_full[tr_idx] - 1     # 1..4  ->  0..3
+y_tr = y_train_full[tr_idx] - 1
 y_va = y_val_full[va_idx] - 1
 
 CLASS_NAMES = ["Mild", "Moderate", "Severe", "Proliferative"]
@@ -77,12 +63,9 @@ print("Stage-2 train:", len(tr_idx), "| per class:", np.bincount(y_tr, minlength
 print("Stage-2 val:  ", len(va_idx), "| per class:", np.bincount(y_va, minlength=4))
 
 
-# ============================== Cell 3 ===============================
-# Pipeline التحميل (نفس فكرة Stage 1: الصور 0-1 بتتضرب في 255 لأن EfficientNet عايز 0-255)
 _aug_rng = np.random.RandomState(SEED)
 
 def augment_batch(imgs):
-    """Augmentation لكل صورة لوحدها: flip / rotate90 / تغيير خفيف في السطوع والتباين"""
     out = np.empty_like(imgs)
     for j in range(len(imgs)):
         im = imgs[j]
@@ -110,7 +93,6 @@ def make_dataset(X, indices, labels, training=False, augment=False):
     ds = ds.batch(BATCH_SIZE).map(load_batch, num_parallel_calls=1)
     return ds.prefetch(1)
 
-# Class weights (balanced) محسوبة من الـ labels اللي الموديل هيتدرب عليها فعلاً
 counts = np.bincount(y_tr, minlength=4)
 w = (len(y_tr) / (4.0 * np.maximum(counts, 1))) ** CLASS_WEIGHT_POWER
 class_weights = {i: float(w[i]) for i in range(4)}
@@ -120,8 +102,6 @@ train_ds = make_dataset(X_train, tr_idx, y_tr.astype(np.int32), training=True, a
 val_ds   = make_dataset(X_val,   va_idx, y_va.astype(np.int32))
 
 
-# ============================== Cell 4 ===============================
-# Callback بيحسب QWK آخر كل Epoch (عشان نختار أحسن موديل بالمقياس الحقيقي مش بالـ loss بس)
 class QWKCallback(Callback):
     def __init__(self, val_ds, y_true):
         super().__init__()
@@ -132,7 +112,7 @@ class QWKCallback(Callback):
         qwk = cohen_kappa_score(self.y_true, preds, weights="quadratic")
         self.scores.append(qwk)
         if logs is not None:
-            logs["val_qwk"] = qwk          # عشان ModelCheckpoint / EarlyStopping يشوفوه
+            logs["val_qwk"] = qwk
         print(f" - val_qwk: {qwk:.4f}")
 
 
@@ -148,7 +128,7 @@ def build_stage2(n_classes=4):
 
 if PRETRAINED_STAGE2:
     model = tf.keras.models.load_model(PRETRAINED_STAGE2)
-    base = next(l for l in model.layers if isinstance(l, tf.keras.Model))   # الـ EfficientNet جوه الموديل
+    base = next(l for l in model.layers if isinstance(l, tf.keras.Model))
     print("Loaded the EyePACS-pretrained model:", PRETRAINED_STAGE2)
 else:
     model, base = build_stage2()
@@ -157,8 +137,6 @@ model.compile(optimizer=tf.keras.optimizers.Adam(1e-3),
 model.summary()
 
 
-# ============================== Cell 5 ===============================
-# المرحلة أ: تدريب الطبقة الأخيرة بس (الـ EfficientNet متجمّد)
 PATH_A = STAGE2_PATH.replace(".keras", "_phaseA.keras")
 qwk_a = QWKCallback(val_ds, y_va)
 
@@ -170,7 +148,7 @@ else:
         epochs=1 if QUICK_TEST else 10,
         class_weight=class_weights,
         callbacks=[
-            qwk_a,   # لازم يبقى الأول في القايمة
+            qwk_a,
             ModelCheckpoint(PATH_A, monitor="val_qwk", mode="max", save_best_only=True, verbose=1),
             EarlyStopping(monitor="val_qwk", mode="max", patience=4,
                           restore_best_weights=True, verbose=1),
@@ -180,8 +158,6 @@ else:
     print("Best QWK in phase A:", max(qwk_a.scores))
 
 
-# ============================== Cell 6 ===============================
-# المرحلة ب: Fine-tuning لآخر FINETUNE_LAYERS طبقة بمعدل تعلم صغير LR_B (الـ BatchNorm يفضل متجمّد)
 base.trainable = True
 for layer in base.layers[:-FINETUNE_LAYERS]:
     layer.trainable = False
@@ -190,7 +166,7 @@ for layer in base.layers:
         layer.trainable = False
 print("Number of trainable layers:", sum(l.trainable for l in base.layers))
 
-model.compile(optimizer=tf.keras.optimizers.Adam(LR_B),   # لازم compile تاني بعد تغيير trainable
+model.compile(optimizer=tf.keras.optimizers.Adam(LR_B),
               loss="sparse_categorical_crossentropy", metrics=["accuracy"])
 
 qwk_b = QWKCallback(val_ds, y_va)
@@ -207,8 +183,7 @@ history_b = model.fit(
     verbose=1,
 )
 
-# STAGE2_PATH يفضل دايماً فيه الأحسن بين المرحلتين
-best_a = max(qwk_a.scores) if qwk_a.scores else -1.0     # -1 = المرحلة أ اتعدّت (Pretrained)
+best_a = max(qwk_a.scores) if qwk_a.scores else -1.0
 best_b = max(qwk_b.scores)
 print(f"QWK phase A: {best_a:.4f} | QWK phase B: {best_b:.4f}")
 if best_a > best_b:
@@ -218,8 +193,6 @@ print("Saved Stage 2 model size:", round(os.path.getsize(STAGE2_PATH) / 1024**2,
 print("⚠️ Files in /kaggle/working are lost when the session ends: download the file from Output (right panel) and upload it as a Dataset")
 
 
-# ============================== Cell 7 ===============================
-# تقييم Stage 2 لوحده (على الصور المصابة بس)
 stage2 = tf.keras.models.load_model(STAGE2_PATH)
 preds2 = stage2.predict(val_ds, verbose=0).argmax(axis=1)
 
@@ -235,10 +208,8 @@ plt.title("Stage 2 - Confusion Matrix (Grade 1-4)")
 plt.show()
 
 
-# ============================== Cell 8 ===============================
-# التقييم الحقيقي: Cascade كامل (Stage 1 ثم Stage 2) على كل الـ Validation، بمقياس QWK من 0 لـ 4
 def find_model(filenames, roots=SEARCH_ROOTS):
-    for filename in filenames:                     # بالترتيب: stage1_v1 الأول وبعدين الاسم القديم
+    for filename in filenames:
         for root in roots:
             for dirpath, _, files in os.walk(root):
                 if filename in files:
@@ -248,14 +219,14 @@ def find_model(filenames, roots=SEARCH_ROOTS):
 
 def evaluate_cascade(stage1_path):
     stage1 = tf.keras.models.load_model(stage1_path)
-    stage2 = tf.keras.models.load_model(STAGE2_PATH)   # بنحمّله هنا عشان Cell 8 يشتغل لوحده من غير Cell 7
+    stage2 = tf.keras.models.load_model(STAGE2_PATH)
 
     all_idx = np.arange(len(y_val_full))
-    all_ds = make_dataset(X_val, all_idx, y_val_full)       # الـ labels مش بتتستخدم في predict
+    all_ds = make_dataset(X_val, all_idx, y_val_full)
 
-    p1 = stage1.predict(all_ds, verbose=0).ravel()          # احتمال "في اعتلال"
-    p2 = stage2.predict(all_ds, verbose=0)                  # Stage 2 على كل الصور (بنستخدمه بس لو Stage 1 قال مريض)
-    grade_if_dr = p2.argmax(axis=1) + 1                     # 1..4
+    p1 = stage1.predict(all_ds, verbose=0).ravel()
+    p2 = stage2.predict(all_ds, verbose=0)
+    grade_if_dr = p2.argmax(axis=1) + 1
 
     print("threshold | QWK    | Acc   | DR recall | healthy flagged as DR")
     for thr in [0.5, 0.4, 0.3, 0.2]:
@@ -266,7 +237,6 @@ def evaluate_cascade(stage1_path):
         acc = float(np.mean(final == y_val_full))
         print(f"   {thr:.1f}    | {qwk:.4f} | {acc:.3f} |   {recall:.3f}   |   {flagged:.3f}")
 
-    # إيه الـ Grades اللي Stage 1 فوّتها (عند threshold = 0.5)؟
     missed = (y_val_full > 0) & (p1 < 0.5)
     print("\nDR cases missed by Stage 1 [Grade1, Grade2, Grade3, Grade4]:",
           np.bincount(y_val_full[missed], minlength=5)[1:])
@@ -289,22 +259,17 @@ else:
     print("Found the Stage 1 model at:", STAGE1_PATH)
     frozen = "/kaggle/working/stage1_v1.keras"
     if STAGE1_PATH.startswith("/kaggle/working") and not os.path.exists(frozen):
-        shutil.copy(STAGE1_PATH, frozen)           # نسخة ثابتة: نزّلوها وارفعوها كـ Dataset ومتدربوهاش تاني
+        shutil.copy(STAGE1_PATH, frozen)
         print("Frozen copy created:", frozen)
     P1, P2 = evaluate_cascade(STAGE1_PATH)
 
 
-# ============================== Cell 9 ===============================
-# تجربة من غير إعادة تدريب: تصحيح الـ prior في توقعات Stage 2 + مقاييس Referable / Sight-threatening
-# الـ balanced weights بتدرّب الموديل كأن الفئات متساوية، لكن في الحقيقة Moderate هي الأكتر.
-# الـ prior الطبيعي لـ Grade 1-4 في APTOS الكامل: 370 / 999 / 193 / 295
 NATURAL_PRIOR = np.array([370, 999, 193, 295], dtype=np.float64)
 NATURAL_PRIOR /= NATURAL_PRIOR.sum()
-THR = 0.3   # threshold بتاع Stage 1 (اتختار من جدول Cell 8: Recall أعلى بتكلفة صغيرة)
+THR = 0.3
 
 
 def referable_metrics(y_true, y_pred, thr=2):
-    """thr=2: Referable DR (Grade 2 فما فوق) | thr=3: Sight-threatening (Grade 3 فما فوق)"""
     t, p = y_true >= thr, y_pred >= thr
     sens = (t & p).sum() / max(t.sum(), 1)
     spec = (~t & ~p).sum() / max((~t).sum(), 1)
@@ -314,12 +279,12 @@ def referable_metrics(y_true, y_pred, thr=2):
 def prior_sweep():
     print("alpha | S2 QWK | S2 Acc | Cascade QWK | Referable Sens/Spec | Sight-threat. Sens/Spec | Grade4 recall")
     for alpha in [0.0, 0.25, 0.5, 0.75, 1.0]:
-        adj = P2 * (NATURAL_PRIOR ** alpha)              # alpha=0 يعني من غير أي تصحيح
-        pred_dr = adj[va_idx].argmax(axis=1)             # Stage 2 لوحده (الصور المصابة بس)
+        adj = P2 * (NATURAL_PRIOR ** alpha)
+        pred_dr = adj[va_idx].argmax(axis=1)
         qwk_s2 = cohen_kappa_score(y_va, pred_dr, weights="quadratic")
         acc_s2 = float(np.mean(pred_dr == y_va))
 
-        final = np.where(P1 >= THR, adj.argmax(axis=1) + 1, 0)   # Cascade كامل
+        final = np.where(P1 >= THR, adj.argmax(axis=1) + 1, 0)
         qwk_c = cohen_kappa_score(y_val_full, final, weights="quadratic")
         s2, p2_ = referable_metrics(y_val_full, final, 2)
         s3, p3_ = referable_metrics(y_val_full, final, 3)
@@ -329,7 +294,6 @@ def prior_sweep():
 
 
 def show_missed_cases(min_grade=2):
-    """الحالات (Grade 2+) اللي Stage 1 فوّتها عند THR: لو p1 قريبة من THR يبقى threshold أقل كان هيمسكها"""
     missed = np.where((y_val_full >= min_grade) & (P1 < THR))[0]
     print(f"\nGrade {min_grade}+ cases missed by Stage 1 at THR={THR}: {len(missed)}")
     for i in missed:
@@ -343,8 +307,6 @@ else:
     show_missed_cases()
 
 
-# ============================== Cell 10 ==============================
-# Confusion Matrix لـ Stage 2 لوحده (على الصور المصابة بس) لكذا قيمة alpha + Recall/Precision لكل درجة
 from sklearn.metrics import confusion_matrix
 
 ALPHAS_TO_SHOW = [0.0, 0.5, 0.75]
@@ -386,8 +348,6 @@ else:
     show_stage2_alone()
 
 
-# ============================== Cell 11 ==============================
-# مقارنة كل موديلات Stage 2 المحفوظة (مثلاً weights 1.0 مقابل 0.5) على نفس P1 ونفس الـ THR
 import fnmatch
 from sklearn.metrics import confusion_matrix
 
@@ -403,7 +363,6 @@ def find_models(pattern, roots=SEARCH_ROOTS):
 
 
 def report_stage2(label, p2):
-    """بيطبع نفس المقاييس لأي مصفوفة احتمالات p2 (شكلها: عدد صور الـ Validation x 4)"""
     pred_dr = p2[va_idx].argmax(axis=1)
     cm = confusion_matrix(y_va, pred_dr, labels=[0, 1, 2, 3])
     rec = cm.diagonal() / np.maximum(cm.sum(axis=1), 1)
@@ -420,7 +379,6 @@ def report_stage2(label, p2):
 
 
 def predict_all_stage2():
-    """بيرجّع {اسم الملف: احتمالات Stage 2 على كل الـ Validation} لكل موديل محفوظ"""
     paths = find_models("best_severity_model*.keras")
     all_ds = make_dataset(X_val, np.arange(len(y_val_full)), y_val_full)
     return {os.path.basename(p): tf.keras.models.load_model(p).predict(all_ds, verbose=0) for p in paths}
@@ -444,9 +402,7 @@ else:
     STAGE2_PROBS = compare_stage2_models()
 
 
-# ============================== Cell 12 ==============================
-# Ensemble: متوسط احتمالات كل موديلات Stage 2 المحفوظة (من غير أي تدريب جديد)
-ENSEMBLE_NAMES = None   # None = كل الموديلات | أو قايمة أسماء، مثال: ["best_severity_model.keras", "best_severity_model_eyepacs_ft.keras"]
+ENSEMBLE_NAMES = None
 chosen = {k: v for k, v in (STAGE2_PROBS or {}).items() if ENSEMBLE_NAMES is None or k in ENSEMBLE_NAMES}
 if len(chosen) < 2:
     print("Cell 11 must have run with at least two Stage 2 models (check ENSEMBLE_NAMES)")
@@ -455,8 +411,6 @@ else:
     report_stage2(f"Ensemble ({len(chosen)} models: {', '.join(chosen)})", ens)
 
 
-# ============================== Cell 13 ==============================
-# شكل الصور اللي Stage 1 فوّتها (Grade 2+ عند THR) - للـ Error Analysis في التقرير
 _DARK = {
     'figure.facecolor': 'black', 'axes.facecolor': 'black', 'savefig.facecolor': 'black',
     'text.color': 'white', 'axes.labelcolor': 'white', 'axes.edgecolor': 'white',
@@ -486,8 +440,6 @@ else:
     show_missed_images()
 
 
-# ============================== Cell 14 ==============================
-# حفظ احتمالات الـ Validation (بتخلي باقي الفريق يشتغل على Confidence Analysis / MLflow / الاختبارات من غير GPU)
 def save_val_probs(path="/kaggle/working/val_probs_v1.npz"):
     if P1 is None:
         print("Run Cell 8 first")

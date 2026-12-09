@@ -1,11 +1,3 @@
-# =====================================================================
-# Stage 1 (DR vs No DR) — TEAM-WRITTEN reference code (kept verbatim in logic).
-# Trained on Kaggle on the preprocessed APTOS arrays. Output: best_binary_dr_model.keras
-# (frozen as stage1_v1.keras). Reported: acc ~0.95, DR recall ~0.94 @0.5 / ~0.95 @0.3 on APTOS val.
-# Known limitations (for the reviewer): no global seed; default threshold 0.5 (0.3 chosen later);
-# validation reused for checkpointing + threshold choice; images are multiplied by 255 inside the
-# tf.data pipeline because EfficientNet (Keras) normalizes internally.
-# =====================================================================
 import os
 import numpy as np
 import pandas as pd
@@ -23,7 +15,6 @@ MODEL_PATH = "/kaggle/working/best_binary_dr_model.keras"
 BATCH_SIZE = 32
 EPOCHS = 10
 
-# ---- quick look at the data ----
 X_train = np.load(os.path.join(DATA_DIR, "X_train.npy"), mmap_mode="r")
 y_train = np.load(os.path.join(DATA_DIR, "y_train.npy")).astype(np.int32)
 X_val = np.load(os.path.join(DATA_DIR, "X_val.npy"), mmap_mode="r")
@@ -34,7 +25,6 @@ print(pd.DataFrame({"Train": np.bincount(y_train, minlength=5), "Val": np.bincou
 
 print("GPU:", tf.config.list_physical_devices("GPU"))
 
-# ---- binary labels ----
 y_train = (y_train > 0).astype(np.float32)
 y_val = (y_val > 0).astype(np.float32)
 print("Train:", X_train.shape, np.bincount(y_train.astype(int)))

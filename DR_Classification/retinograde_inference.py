@@ -1,4 +1,3 @@
-
 import argparse
 import json
 import os
@@ -6,24 +5,19 @@ import os
 import cv2
 import numpy as np
 
-# --- settings (all in one place) ---
-IMG_SIZE = 384                                  # the model sees 384 x 384 images
+IMG_SIZE = 384
 MODEL_VERSION = "v2"
 MODEL_NAME = "B384-mix-v2"
 DEFAULT_MODEL_PATH = "models/B_full_s42_384_mix_model.keras"
-MODEL_ENV = "RG_MODEL"                          # environment variable that can point to another model file
-REFERABLE_THRESHOLD = 0.3269                    # same value as docs/frozen_config.json (a test checks it)
-SIGHT_THREATENING_THRESHOLD = 0.0277            # same value as docs/frozen_config.json
+MODEL_ENV = "RG_MODEL"
+REFERABLE_THRESHOLD = 0.3269
+SIGHT_THREATENING_THRESHOLD = 0.0277
 CLASS_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative DR"]
 DISCLAIMER = ("Decision-support tool for initial screening only; "
               "it does not replace diagnosis by an ophthalmologist.")
 
 
-
-# (loading the photo)
-
 def load_rgb(source):
-    # a path: read the bytes ourselves (cv2.imread fails on Arabic names)
     if isinstance(source, (str, os.PathLike)):
         try:
             with open(source, "rb") as f:
@@ -31,40 +25,30 @@ def load_rgb(source):
         except (OSError, ValueError) as error:
             raise ValueError(f"Cannot read the image: {source}") from error
 
-    # bytes: decode them as an image file
     if isinstance(source, (bytes, bytearray)):
         img = None
-        if len(source) > 0:                     # OpenCV raises an error (not None) on empty bytes
+        if len(source) > 0:
             img = cv2.imdecode(np.frombuffer(source, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise ValueError("The file is not a valid image")
         return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
-    # an open file or an uploaded file: read it from the start
     if hasattr(source, "read"):
         if hasattr(source, "seek"):
             source.seek(0)
         return load_rgb(source.read())
 
-    # already an image
     img = np.asarray(source)
     if img.ndim == 3 and img.shape[2] == 3 and img.dtype == np.uint8:
         return img
     raise ValueError("Unsupported image type (use a file path, bytes, or a numpy RGB uint8 array)")
 
 
-
-# (preprocessing the models were trained on - do not change)
-
 def preprocess_rgb(img, target_size=IMG_SIZE, return_geometry=False):
-    """img: numpy RGB uint8 -> float32 (target_size,target_size,3) بين 0 و1.
-    return_geometry=True بيرجّع كمان معلومات الـ Crop والـ Padding (محتاجينها لتحويل masks بتاعة IDRiD).
-    (RGB photo -> (384, 384, 3) image, values 0..1; return_geometry also gives the crop/pad used.)"""
     geom = {"orig_shape": tuple(img.shape[:2]), "crop1": None, "crop2": None, "pad": (0, 0, 0, 0)}
 
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
 
-    # Step 1: crop the black background around the eye
     _, thresh_outer = cv2.threshold(gray, 10, 255, cv2.THRESH_BINARY)
     contours, _ = cv2.findContours(thresh_outer, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if contours:
@@ -75,8 +59,6 @@ def preprocess_rgb(img, target_size=IMG_SIZE, return_geometry=False):
 
     original_area_after_stage1 = img.shape[0] * img.shape[1]
 
-    # Step 2: crop a white frame, never more than 30% of the area
-    # (the 70% rule fixed a half-eye crop bug)
     gray2 = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     mask_retina = cv2.inRange(gray2, 15, 230)
     contours2, _ = cv2.findContours(mask_retina, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -87,7 +69,6 @@ def preprocess_rgb(img, target_size=IMG_SIZE, return_geometry=False):
             img = img[y2:y2 + h2, x2:x2 + w2]
             geom["crop2"] = (x2, y2, w2, h2)
 
-    # Step 3: pad to a square so the eye is not stretched
     h, w = img.shape[:2]
     size = max(h, w)
     pad_top = (size - h) // 2
@@ -98,11 +79,8 @@ def preprocess_rgb(img, target_size=IMG_SIZE, return_geometry=False):
                              cv2.BORDER_CONSTANT, value=[0, 0, 0])
     geom["pad"] = (pad_top, pad_bottom, pad_left, pad_right)
 
-    # Step 4: resize to 384 x 384
     img = cv2.resize(img, (target_size, target_size))
 
-    # Step 5: CLAHE contrast on lightness only: small lesions stand out,
-    # colours stay the same
     lab = cv2.cvtColor(img, cv2.COLOR_RGB2LAB)
     l, a, b = cv2.split(lab)
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
@@ -110,19 +88,15 @@ def preprocess_rgb(img, target_size=IMG_SIZE, return_geometry=False):
     lab = cv2.merge((l, a, b))
     img = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB)
 
-    # Step 6: values from 0..255 to 0..1
     img = img.astype(np.float32) / 255.0
     return (img, geom) if return_geometry else img
 
 
 def preprocess_image(source, target_size=IMG_SIZE):
-   
     return preprocess_rgb(load_rgb(source), target_size)
 
 
 def transform_mask(mask, geom, target_size=IMG_SIZE, keep_small=False):
-    """Move an IDRiD lesion mask with the same crop, padding and resize as its photo.
-    keep_small=True keeps lesions smaller than one output pixel."""
     m = np.asarray(mask)
     if m.dtype == bool:
         m = m.astype(np.uint8)
@@ -139,33 +113,27 @@ def transform_mask(mask, geom, target_size=IMG_SIZE, keep_small=False):
     m = cv2.copyMakeBorder(m, top, bottom, left, right, cv2.BORDER_CONSTANT, value=0)
 
     if keep_small:
-        # a pixel counts if it touches any lesion pixel
         covered = cv2.resize((m > 0).astype(np.float32), (target_size, target_size), interpolation=cv2.INTER_AREA)
         return (covered > 0).astype(np.uint8)
     return cv2.resize(m, (target_size, target_size), interpolation=cv2.INTER_NEAREST)
 
-
-
-# From the processed image to the decision
 
 def to_model_input(img01):
     return np.round(np.asarray(img01) * 255.0).astype(np.float32)
 
 
 def make_result(probs5):
-    #5 class probabilities -> the result dictionary (no TensorFlow needed()
     p = np.asarray(probs5, dtype=np.float64)
     if p.shape != (5,):
         raise ValueError(f"Expected 5 class probabilities, got shape {p.shape}")
 
     grade = int(np.argmax(p))
-    p_referable = float(p[2:].sum())            # P(grade 2, 3 or 4)
-    p_sight_threatening = float(p[3:].sum())    # P(grade 3 or 4)
+    p_referable = float(p[2:].sum())
+    p_sight_threatening = float(p[3:].sum())
 
-    # older keys, kept for teammates' code (from v1):
-    p_any_dr = float(p[1:].sum())               # P(grade 1, 2, 3 or 4)
+    p_any_dr = float(p[1:].sum())
     if p_any_dr > 0:
-        p_grade_if_dr = p[1:] / p_any_dr        # P(grade k | some DR), k = 1..4
+        p_grade_if_dr = p[1:] / p_any_dr
     else:
         p_grade_if_dr = np.zeros(4)
 
@@ -188,14 +156,10 @@ def make_result(probs5):
     }
 
 
-v2_result = make_result                      
+v2_result = make_result
 
-
-
-# Finding and loading the model file
 
 def default_path(relative):
-
     if os.path.isfile(relative):
         return relative
     project_folder = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -203,7 +167,6 @@ def default_path(relative):
 
 
 def resolve_model_path(model_path=None):
-
     path = str(model_path or os.environ.get(MODEL_ENV) or default_path(DEFAULT_MODEL_PATH))
     if not os.path.isfile(path):
         raise FileNotFoundError(f"Model file not found: {path}. "
@@ -213,36 +176,29 @@ def resolve_model_path(model_path=None):
 
 class RetinoGrade:
 
-
     def __init__(self, model_path=None):
-
-        import tensorflow as tf                 # imported here, so the rest of this file works without TensorFlow
+        import tensorflow as tf
         from model_io import load_model
 
         self.model_path = resolve_model_path(model_path)
         self.model = load_model(self.model_path)
 
-        # make sure this is a v2 model: 384 x 384 input and 5 outputs
         size = int(self.model.input_shape[1])
         n_outputs = int(self.model.output_shape[-1])
         if (size, n_outputs) != (IMG_SIZE, 5):
             raise ValueError(f"{self.model_path} expects {size}px and has {n_outputs} outputs; "
                              f"v2 needs {IMG_SIZE}px and 5")
 
-        # compiled once: same numbers, faster
         input_spec = tf.TensorSpec([None, IMG_SIZE, IMG_SIZE, 3], tf.float32)
         self._forward = tf.function(lambda x: self.model(x, training=False), input_signature=[input_spec])
 
     def prepare(self, source):
-        #Photo -> the (384, 384, 3) array the model sees (values 0..255)
         return to_model_input(preprocess_rgb(load_rgb(source), IMG_SIZE))
 
     def probabilities(self, batch):
-        #(N, 384, 384, 3) prepared photos -> (N, 5) probabilities
         return np.asarray(self._forward(np.asarray(batch, np.float32)), dtype=np.float64)
 
     def predict_batch(self, sources, batch_size=16):
-
         results = []
         for start in range(0, len(sources), batch_size):
             batch = np.stack([self.prepare(s) for s in sources[start:start + batch_size]])
@@ -255,7 +211,6 @@ class RetinoGrade:
 
 
 def main():
-
     parser = argparse.ArgumentParser(description="RetinoGrade AI - diabetic retinopathy grading from fundus images")
     parser.add_argument("images", nargs="+", help="Image file paths")
     parser.add_argument("--model", help=f"model file (default: ${MODEL_ENV} or {DEFAULT_MODEL_PATH})")

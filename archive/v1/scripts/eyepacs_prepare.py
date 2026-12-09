@@ -1,13 +1,3 @@
-# =====================================================================
-# RetinoGrade AI - تجهيز داتا EyePACS (35k) مرة واحدة
-#   - Split على مستوى المريض (عين يمين وشمال لنفس المريض في نفس الـ split)
-#   - نفس دالة المعالجة النهائية (Crop + Padding + CLAHE) بس بتحفظ uint8 224x224
-# شغّلوه في Notebook منفصل (CPU كفاية - مش محتاج GPU)
-# كل "Cell" تحت تتنسخ في خلية منفصلة
-# =====================================================================
-
-
-# ============================== Cell 1 ===============================
 import os, random
 import numpy as np
 import pandas as pd
@@ -25,7 +15,7 @@ BASE_DIRS = [
 ]
 OUT_DIR = '/kaggle/working/eyepacs_224'
 SIZE = 224
-LIMIT = None        # للاختبار السريع: حطوا رقم زي 400 (بيشتغل على عينة عشوائية بس)
+LIMIT = None
 N_WORKERS = os.cpu_count() or 2
 GRADE_OF = {'No_DR': 0, 'Mild': 1, 'Moderate': 2, 'Severe': 3, 'Proliferate_DR': 4}
 
@@ -37,8 +27,6 @@ plt.rcParams.update({
 print("CPU workers:", N_WORKERS)
 
 
-# ============================== Cell 2 ===============================
-# فهرسة كل الصور (المسار + الدرجة + رقم المريض)
 base_dir = None
 for d in BASE_DIRS:
     if os.path.isdir(d) and any(c in os.listdir(d) for c in GRADE_OF):
@@ -54,7 +42,7 @@ for cls, grade in GRADE_OF.items():
         continue
     for f in sorted(os.listdir(cls_dir)):
         if f.lower().endswith(('.png', '.jpeg', '.jpg', '.tif')):
-            stem = os.path.splitext(f)[0]            # مثال: 10003_right
+            stem = os.path.splitext(f)[0]
             rows.append((os.path.join(cls_dir, f), grade, stem.split('_')[0], stem))
 
 meta = pd.DataFrame(rows, columns=['path', 'grade', 'patient', 'stem'])
@@ -67,10 +55,8 @@ print("Share of numeric patient IDs (should be close to 1.0):", round(float(meta
 print(meta['grade'].value_counts().sort_index())
 
 
-# ============================== Cell 3 ===============================
-# Split على مستوى المريض: 80% train / 10% val / 10% test (Stratified بالدرجة)
 sgkf = StratifiedGroupKFold(n_splits=10, shuffle=True, random_state=SEED)
-split = np.zeros(len(meta), dtype=np.int8)           # 0=train 1=val 2=test
+split = np.zeros(len(meta), dtype=np.int8)
 for fold, (_, te_idx) in enumerate(sgkf.split(meta, meta['grade'], groups=meta['patient'])):
     if fold == 0:
         split[te_idx] = 2
@@ -78,23 +64,19 @@ for fold, (_, te_idx) in enumerate(sgkf.split(meta, meta['grade'], groups=meta['
         split[te_idx] = 1
 meta['split'] = split
 
-# تأكيد: مفيش مريض في أكتر من split
 for a, b in [(0, 1), (0, 2), (1, 2)]:
     overlap = set(meta.patient[meta.split == a]) & set(meta.patient[meta.split == b])
     assert not overlap, f"Patient leakage between splits {a} and {b}: {len(overlap)}"
-print("✅ No patient leakage between splits")
+print("No patient leakage between splits")
 print(pd.crosstab(meta['split'].map({0: 'train', 1: 'val', 2: 'test'}), meta['grade']))
 
 
-# ============================== Cell 4 ===============================
-# دالة المعالجة النهائية (نفس اللي استخدمتوها في APTOS)
 def preprocess_image(img_path, target_size=224):
     img = cv2.imread(img_path)
     img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
     gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
 
-    # المرحلة الأولى: شيل الخلفية السودا الخارجية
     _, thresh_outer = cv2.threshold(gray, 10, 255, cv2.THRESH_BINARY)
     contours, _ = cv2.findContours(thresh_outer, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if contours:
@@ -104,7 +86,6 @@ def preprocess_image(img_path, target_size=224):
 
     original_area_after_stage1 = img.shape[0] * img.shape[1]
 
-    # المرحلة الثانية: شيل أي إطار أبيض (بشرط أمان: متشيلش أكتر من 30% من المساحة)
     gray2 = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
     mask_retina = cv2.inRange(gray2, 15, 230)
     contours2, _ = cv2.findContours(mask_retina, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -114,7 +95,6 @@ def preprocess_image(img_path, target_size=224):
         if w2 * h2 >= 0.7 * original_area_after_stage1:
             img = img[y2:y2+h2, x2:x2+w2]
 
-    # Padding لمربع قبل الـ Resize (يمنع التمطيط)
     h, w = img.shape[:2]
     size = max(h, w)
     pad_top = (size - h) // 2
@@ -138,7 +118,6 @@ def preprocess_image(img_path, target_size=224):
 
 
 def to_uint8(path):
-    """بتعالج صورة وترجّعها uint8 (0-255). لو فشلت بترجّع صورة سودا وعلامة False"""
     try:
         img = preprocess_image(path, SIZE)
         return (img * 255.0 + 0.5).astype(np.uint8), True
@@ -146,8 +125,6 @@ def to_uint8(path):
         return np.zeros((SIZE, SIZE, 3), np.uint8), False
 
 
-# ============================== Cell 5 ===============================
-# المعالجة الفعلية (متوازية على كل الـ CPUs). ياخد وقت حسب عدد الصور، سيبوه يشتغل
 os.makedirs(OUT_DIR, exist_ok=True)
 X = np.lib.format.open_memmap(os.path.join(OUT_DIR, 'X.npy'), mode='w+',
                               dtype=np.uint8, shape=(len(meta), SIZE, SIZE, 3))
@@ -163,12 +140,10 @@ X.flush()
 meta['ok'] = ok
 
 meta.to_csv(os.path.join(OUT_DIR, 'meta.csv'), index=False)
-print(f"✅ Done: {int(ok.sum())} valid images out of {len(meta)} | failed: {int((~ok).sum())}")
+print(f"Done: {int(ok.sum())} valid images out of {len(meta)} | failed: {int((~ok).sum())}")
 print("X.npy size:", round(os.path.getsize(os.path.join(OUT_DIR, 'X.npy')) / 1024**3, 2), "GB")
 
 
-# ============================== Cell 6 ===============================
-# تأكد بصرياً: 10 صور عشوائية بعد المعالجة
 Xr = np.load(os.path.join(OUT_DIR, 'X.npy'), mmap_mode='r')
 ids = np.random.RandomState(SEED).choice(len(meta), min(10, len(meta)), replace=False)
 fig, axes = plt.subplots(2, 5, figsize=(20, 8))

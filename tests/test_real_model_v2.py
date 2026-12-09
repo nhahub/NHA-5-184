@@ -1,4 +1,3 @@
-
 import os
 import sys
 
@@ -7,8 +6,8 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.dirname(__file__))
-import retinograde_inference as R  # noqa: E402
-from test_inference_v2 import V1_KEYS, fundus  # noqa: E402
+import retinograde_inference as R
+from test_inference_v2 import V1_KEYS, fundus
 
 pytest.importorskip("tensorflow")
 MODEL = os.environ.get(R.MODEL_ENV) or os.path.join(ROOT, R.DEFAULT_MODEL_PATH)

@@ -1,4 +1,3 @@
-#Grad-CAM vs lesion-mask metrics (synthetic data, no TensorFlow)
 import os
 import sys
 
@@ -8,10 +7,10 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.dirname(__file__))
-import retinograde_inference as R  # noqa: E402
-import gradcam as G  # noqa: E402
-import lesion_overlap as L  # noqa: E402
-from test_inference_v2 import fundus  # noqa: E402
+import retinograde_inference as R
+import gradcam as G
+import lesion_overlap as L
+from test_inference_v2 import fundus
 
 S = 384
 
@@ -47,7 +46,7 @@ def test_random_maps_match_their_analytic_expectation(scene):
 
 def test_top_k_region_is_exact_and_stays_in_the_retina(scene):
     retina, _ = scene
-    heat = np.zeros((S, S))                     # all ties
+    heat = np.zeros((S, S))
     for k in L.KS:
         reg = L.top_k_region(heat, retina, k)
         assert reg.sum() == round(retina.sum() * k / 100) and not reg[~retina].any()
@@ -82,12 +81,12 @@ def test_tiny_lesions_survive_only_with_keep_small():
     rng = np.random.default_rng(0)
     pts = [(int(rng.integers(1800, 2500)), int(rng.integers(1100, 1700))) for _ in range(40)]
     for x, y in pts:
-        mask[y:y + 3, x:x + 3] = 1              # 3x3 px lesion in a 4288 px photo
+        mask[y:y + 3, x:x + 3] = 1
     near, keep = R.transform_mask(mask, geom), R.transform_mask(mask, geom, keep_small=True)
     assert set(np.unique(keep)) <= {0, 1}
     assert keep.sum() >= 40 > near.sum()
     big = np.zeros(img.shape[:2], np.uint8)
-    cv2.circle(big, (2144, 1424), 300, 1, -1)   # for large masks both modes agree except the border
+    cv2.circle(big, (2144, 1424), 300, 1, -1)
     a, b = R.transform_mask(big, geom) > 0, R.transform_mask(big, geom, keep_small=True) > 0
     assert (a & ~b).sum() == 0 and (b & ~a).sum() < 0.25 * a.sum()
 
@@ -106,9 +105,8 @@ def test_retina_mask_and_overlay_on_a_prepared_image():
     assert o.shape == x.shape and o[0, 0].max() <= 12
 
 
-@pytest.mark.parametrize("gain", [1.0, 0.25])                    # normal and very dark photo
+@pytest.mark.parametrize("gain", [1.0, 0.25])
 def test_heat_is_not_painted_on_background_noise(scene, gain):
-    """CLAHE lifts the noise of the black background above 12; the first version painted heat speckles there."""
     retina, _ = scene
     x = np.random.default_rng(0).integers(0, 20, (S, S, 3)).astype(np.float32)
     x[retina] = np.array([200.0, 110.0, 40.0]) * gain
@@ -121,8 +119,8 @@ def test_heat_is_not_painted_on_background_noise(scene, gain):
 
 def test_spearman_gives_equal_values_the_same_rank():
     assert G._ranks(np.array([0.0, 5, 0, 7])).tolist() == [1.5, 3, 1.5, 4]
-    a, b = np.zeros(1000), np.zeros(1000)                        # two maps that are hot in different places
+    a, b = np.zeros(1000), np.zeros(1000)
     a[100], b[900] = 1, 1
-    assert abs(G.spearman(a, b)) < 0.01                          # ranking the zeros by position gave about +1
+    assert abs(G.spearman(a, b)) < 0.01
     x = np.random.default_rng(0).random(500)
     assert G.spearman(x, x ** 3) == pytest.approx(1) and G.spearman(x, -x) == pytest.approx(-1)

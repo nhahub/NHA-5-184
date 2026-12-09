@@ -1,12 +1,11 @@
-#Local tests for the TF-free parts of the training script / data module (synthetic data).
 import os
 import sys
 
 import numpy as np
 import pandas as pd
 import pytest
-from data import aptos_v2 as D  # noqa: E402
-import train as T  # noqa: E402
+from data import aptos_v2 as D
+import train as T
 
 
 def test_balanced_weights_equalize_class_mass():
@@ -34,13 +33,13 @@ def test_run_id_and_quick_subset():
 
 def test_augment_keeps_background_dark_and_range():
     rng = np.random.default_rng(0)
-    img = np.full((2, 32, 32, 3), 3.0, np.float32)          # CLAHE-lifted background level
-    img[:, 8:24, 8:24] = 120.0                               # "retina"
+    img = np.full((2, 32, 32, 3), 3.0, np.float32)
+    img[:, 8:24, 8:24] = 120.0
     out = D.augment_batch(img, rng)
     assert out.shape == img.shape
     assert out.min() >= 0 and out.max() <= 255
-    assert (out <= D.BACKGROUND_MAX).sum() == (img <= D.BACKGROUND_MAX).sum()   # dihedral ops keep the count
-    assert out[out <= D.BACKGROUND_MAX].max() == 0.0          # background not brightened
+    assert (out <= D.BACKGROUND_MAX).sum() == (img <= D.BACKGROUND_MAX).sum()
+    assert out[out <= D.BACKGROUND_MAX].max() == 0.0
 
 
 def test_augment_is_seeded():
@@ -52,7 +51,7 @@ def test_augment_is_seeded():
 
 class _FakeModel:
     def predict_on_batch(self, x):
-        return x.reshape(len(x), -1)[:, :1].astype(np.float64)   # first pixel value = row id
+        return x.reshape(len(x), -1)[:, :1].astype(np.float64)
 
 
 def test_predict_memmap_preserves_order(tmp_path):
@@ -93,7 +92,7 @@ class _ShapeRecorder(_FakeModel):
 
 def test_predict_memmap_fixed_batch_shape(tmp_path):
     X = np.zeros((10, 4, 4, 3), np.uint8)
-    X[..., 0] = np.arange(10)[:, None, None]          # id in every pixel -> invariant to TTA flips
+    X[..., 0] = np.arange(10)[:, None, None]
     np.save(tmp_path / "x.npy", X)
     m = _ShapeRecorder()
     out = D.predict_memmap(m, np.load(tmp_path / "x.npy", mmap_mode="r"), np.arange(10)[::-1], batch_size=4, tta=True)
@@ -102,9 +101,9 @@ def test_predict_memmap_fixed_batch_shape(tmp_path):
 
 
 def test_predict_run_id_matches_training_names():
-    import predict as P                            # the TTA prediction script (experiments/)
+    import predict as P
     assert P.model_run_id("B", 3, 7, 224) == "B_f3_s7_224"
-    with pytest.raises(AssertionError):            # test split refuses to run before the freeze
+    with pytest.raises(AssertionError):
         P.main({"split": "test", "i_confirm_frozen": False})
 
 
@@ -112,8 +111,8 @@ def test_fraction_subset_nested_and_stratified():
     idx = np.arange(1000)
     y = np.repeat([0, 1, 2, 3, 4], [500, 100, 250, 50, 100])
     s25, s50 = T.fraction_subset(idx, y, 0.25, 7), T.fraction_subset(idx, y, 0.50, 7)
-    assert set(s25) <= set(s50)                                   # nested
-    np.testing.assert_array_equal(np.bincount(y[s25], minlength=5), [125, 25, 62, 12, 25])   # stratified
+    assert set(s25) <= set(s50)
+    np.testing.assert_array_equal(np.bincount(y[s25], minlength=5), [125, 25, 62, 12, 25])
     assert len(T.fraction_subset(idx, y, 1.0, 7)) == 1000
 
 
@@ -125,7 +124,6 @@ def test_stacked_arrays_reads_across_sources(tmp_path):
     assert S.shape == (7, 2, 2, 3) and len(S) == 7
     np.testing.assert_array_equal(S[np.array([0, 2, 3, 6])][:, 0, 0, 0], [0, 2, 10, 13])
     assert S[4][0, 0, 0] == 11
-    # predict_memmap keeps the request order
     out = D.predict_memmap(_FakeModel(), S, np.array([6, 0, 4, 2]), batch_size=3)
     np.testing.assert_array_equal(out.ravel(), [13, 0, 11, 2])
 
@@ -140,8 +138,8 @@ def test_gradcam_overlay_and_spearman_without_tf():
     heat = np.zeros((32, 32), np.float32); heat[10:14, 10:14] = 1.0
     out = G.overlay(img, heat)
     assert out.shape == (32, 32, 3) and out.dtype == np.uint8
-    assert out[0, 0].sum() == 0                                  # background stays black
-    assert not np.array_equal(out[12, 12], img[12, 12].astype(np.uint8))   # hot spot is coloured
+    assert out[0, 0].sum() == 0
+    assert not np.array_equal(out[12, 12], img[12, 12].astype(np.uint8))
     a = np.arange(100.0)
     assert abs(G.spearman(a, a) - 1) < 1e-9 and abs(G.spearman(a, -a) + 1) < 1e-9
 
@@ -149,10 +147,10 @@ def test_gradcam_overlay_and_spearman_without_tf():
 def test_full_pool_run_id_and_indices():
     assert T.run_id({**T.DEFAULTS, "candidate": "B", "img_size": 384}, -1) == "B_full_s42_384_mix"
     with pytest.raises(ValueError, match="final recipe"):
-        T.main({"candidate": "C"})                               # other designs live in experiments/
+        T.main({"candidate": "C"})
     m = _meta([("a", 0, 1, "train", 0), ("b", 1, 2, "train", 3), ("c", 2, 3, "test", -1)])
     tr, va = D.fold_indices(m, -1)
-    assert list(tr) == [0, 1] and len(va) == 0                 # all training rows, never the test row
+    assert list(tr) == [0, 1] and len(va) == 0
 
 
 def test_data_roots_env_override(tmp_path, monkeypatch):

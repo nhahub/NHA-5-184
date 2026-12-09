@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -10,9 +9,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "DR_Classification"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from data import aptos_v2 as D                      # noqa: E402
-from evaluation import metrics as M                 # noqa: E402
-import train_harness as T                                   # noqa: E402
+from data import aptos_v2 as D
+from evaluation import metrics as M
+import train_harness as T
 
 DEFAULTS = dict(
     candidate="B",
@@ -20,8 +19,8 @@ DEFAULTS = dict(
     folds=[0, 1, 2, 3, 4],
     img_size=224,
     tta=True,
-    split="oof",               # "oof" | "test"
-    i_confirm_frozen=False,    # must be True for split="test"
+    split="oof",
+    i_confirm_frozen=False,
     batch_size=64,
     mixed_precision=True,
     data_dir=None,
@@ -81,7 +80,6 @@ def main(overrides: dict | None = None):
                 "test_metrics": report if cfg["split"] == "test" else None,
                 "duration_s": round(time.time() - t0, 1),
             }
-            # a test run gets its own file name (never mixed into OOF)
             with open(os.path.join(out_dir, "run.json" if cfg["split"] == "oof" else "test_run.json"), "w") as f:
                 json.dump(rec, f, indent=2, default=float)
             print(f"=== {rid}: QWK={report['qwk']:.4f} ref sens/spec={report['referable_sens']:.3f}/"

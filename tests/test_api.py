@@ -1,4 +1,3 @@
-
 import base64
 import os
 import sys
@@ -9,15 +8,15 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.dirname(__file__))
-from test_inference_v2 import fundus  # noqa: E402
+from test_inference_v2 import fundus
 
 pytest.importorskip("tensorflow")
 pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
-from fastapi.testclient import TestClient  # noqa: E402
+from fastapi.testclient import TestClient
 
-import retinograde_inference as R  # noqa: E402
-import quality as Q  # noqa: E402
+import retinograde_inference as R
+import quality as Q
 
 MODEL = os.environ.get(R.MODEL_ENV) or os.path.join(ROOT, R.DEFAULT_MODEL_PATH)
 GATE = os.environ.get(Q.MODEL_ENV) or os.path.join(ROOT, Q.DEFAULT_MODEL_PATH)
@@ -28,7 +27,7 @@ pytestmark = pytest.mark.skipif(not os.path.isfile(MODEL), reason="real v2 model
 def client(monkeypatch):
     monkeypatch.setenv("RG_API_LAZY", "1")
     monkeypatch.setenv(R.MODEL_ENV, MODEL)
-    monkeypatch.setenv("RG_APP_TEST_NO_GATE", "1")         # gate off unless a test turns it on
+    monkeypatch.setenv("RG_APP_TEST_NO_GATE", "1")
     sys.path.insert(0, ROOT)
     import API
     return TestClient(API.app, raise_server_exceptions=False)
@@ -59,7 +58,7 @@ def test_result_has_grade_flags_review_confidence_and_heatmap(client):
     assert dr["referable"] == (dr["p_referable"] >= dr["thresholds"]["referable"])
     assert 0 < dr["confidence_calibrated"] <= 100
     assert set(j["review"]) == {"needs_review", "reasons"}
-    assert j["disclaimer"] == R.DISCLAIMER and j["quality"] is None          # gate off in this test
+    assert j["disclaimer"] == R.DISCLAIMER and j["quality"] is None
     cam = j["gradcam"]
     assert cam["target"] == "referable"
     for key in ("image", "prepared_image"):
@@ -68,7 +67,6 @@ def test_result_has_grade_flags_review_confidence_and_heatmap(client):
 
 
 def test_same_numbers_as_the_verified_pipeline(client):
-    """The API must give exactly the pipeline's grade and probabilities (it uses the same code)."""
     data = png(fundus(h=900, w=1200, seed=5))
     j = post(client, data, heatmap="none").json()
     ref = R.RetinoGrade(MODEL).predict(data)
@@ -84,7 +82,7 @@ def test_heatmap_target_can_be_chosen(client):
 
 
 @pytest.mark.parametrize("data,status,expected", [
-    (b"", 400, "empty"),                                                   # crashed with HTTP 500 before
+    (b"", 400, "empty"),
     (b"this is not an image", 400, "not a valid image"),
     (png(np.zeros((8000, 8000, 3), np.uint8)), 400, "too many pixels"),
     (b"\0" * (26 * 1024 * 1024), 413, "larger than"),

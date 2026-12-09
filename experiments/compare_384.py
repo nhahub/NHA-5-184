@@ -10,8 +10,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "DR_Classification"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from evaluation import metrics as M  # noqa: E402
-from evaluation.operating_points import crossfit_sens_at_spec, oracle_sens_at_spec  # noqa: E402
+from evaluation import metrics as M  
+from evaluation.operating_points import crossfit_sens_at_spec, oracle_sens_at_spec 
 
 COLS = ["qwk", "auc2", "sens2@0.95", "sens2@0.9", "auc3", "sens3@0.95", "sens3@0.9"]
 

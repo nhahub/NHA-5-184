@@ -1,7 +1,5 @@
-
 import os
 import sys
-
 import numpy as np
 import pytest
 
@@ -23,14 +21,14 @@ def test_temperature_scaling_keeps_order_and_sums_to_one():
     q = V.calibrate(p, 1.7)
     np.testing.assert_allclose(q.sum(1), 1)
     np.testing.assert_array_equal(q.argmax(1), p.argmax(1))
-    assert (q.max(1) <= p.max(1) + 1e-9).all()                 # T > 1 softens
+    assert (q.max(1) <= p.max(1) + 1e-9).all()
     np.testing.assert_allclose(V.calibrate(p, 1.0), p, atol=1e-6)
 
 
 def test_fit_temperature_recovers_a_known_temperature():
     p, _ = rand_probs(4000, 1)
     rng = np.random.default_rng(2)
-    true = K.apply_temperature(p, 0.5)                          # sharper truth: best T must be near 0.5 when reading p
+    true = K.apply_temperature(p, 0.5)
     y = np.array([rng.choice(5, p=t) for t in true])
     assert K.fit_temperature(p, y) == pytest.approx(0.5, abs=0.06)
     assert K.fit_temperature(true, y) == pytest.approx(1.0, abs=0.12)
@@ -62,10 +60,10 @@ def test_review_reasons():
     assert not V.assess(sure)["needs_review"]
     unsure = V.assess([0.3, 0.2, 0.2, 0.2, 0.1])
     assert unsure["needs_review"] and any("unsure" in r for r in unsure["reasons"])
-    border = V.assess([0.6, 0.06, 0.34, 0.0, 0.0])             # P(>=2) = 0.34, close to the threshold
+    border = V.assess([0.6, 0.06, 0.34, 0.0, 0.0])
     assert any("borderline" in r for r in border["reasons"])
     assert V.assess(sure, "Usable")["needs_review"] and not V.assess(sure, "Good")["needs_review"]
-    assert V.assess(sure, "Reject")["needs_review"] is False   # Reject never reaches this point (retake)
+    assert V.assess(sure, "Reject")["needs_review"] is False
 
 
 def test_calibrated_confidence_uses_the_predicted_grade_and_the_configured_temperature(monkeypatch):
@@ -78,7 +76,7 @@ def test_calibrated_confidence_uses_the_predicted_grade_and_the_configured_tempe
 
 @pytest.mark.parametrize("delta,flagged", [(0.0, True), (0.19, True), (-0.19, True), (0.21, False), (-0.21, False)])
 def test_review_margin_is_symmetric_around_the_frozen_threshold(delta, flagged):
-    pr = REFERABLE_THRESHOLD + delta                          # probability of grade >= 2
+    pr = REFERABLE_THRESHOLD + delta
     p = np.array([1 - pr - 0.01, 0.01, pr, 0.0, 0.0])
     p = p / p.sum()
     reasons = V.assess(p)["reasons"]

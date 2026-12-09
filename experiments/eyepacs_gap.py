@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -9,8 +8,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "DR_Classification"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from evaluation import metrics as M  # noqa: E402
-from evaluation.operating_points import load_oof, oracle_sens_at_spec, thr_at_spec  # noqa: E402
+from evaluation import metrics as M
+from evaluation.operating_points import load_oof, oracle_sens_at_spec, thr_at_spec
 
 QUAL = {0: "Good", 1: "Usable", 2: "Reject", -1: "no EyeQ label"}
 
@@ -31,7 +30,6 @@ KEYS = ["qwk", "acc", "auc1", "auc2", "auc3", "sens2@0.95", "sens3@0.95"]
 
 
 def patient_boot(y, patient, P_new, P_ref=None, n_boot=1000, seed=0):
-    """CI of point(P_new) (or of point(P_new) - point(P_ref)), resampling patients."""
     rng = np.random.default_rng(seed)
     pats, inv = np.unique(patient, return_inverse=True)
     rows = [np.where(inv == i)[0] for i in range(len(pats))]
@@ -59,11 +57,10 @@ def main(argv=None):
     z = dict(np.load(a.preds, allow_pickle=False))
     y, patient, quality = z["y"], z["patient"], z["quality"]
     models = {k: v for k, v in z.items() if "|" in k}
-    ok = np.all([~np.isnan(v).any(1) for v in models.values()], 0)       # drop preprocessing failures
+    ok = np.all([~np.isnan(v).any(1) for v in models.values()], 0)
     y, patient, quality = y[ok], patient[ok], quality[ok]
     models = {k: v[ok] for k, v in models.items()}
 
-    # APTOS reference: B seed-42 out-of-fold
     ap_ = load_oof(a.runs, "B", 42)
     print(f"### Domain gap: APTOS CV → EyePACS dev (n={len(y)} images, {len(np.unique(patient))} patients; "
           f"grades {np.bincount(y, minlength=5).tolist()}; dropped {int((~ok).sum())} unreadable)\n")
@@ -80,7 +77,6 @@ def main(argv=None):
         print(f"| EyePACS {mirror}, 5-model average [patient-bootstrap CI] | "
               f"{fmt(point(y, ens), patient_boot(y, patient, ens, n_boot=a.n_boot))} |")
 
-    # mirror effect, paired (5-model averages)
     e_hi = np.mean([models[f"B_f{f}_s42_224|hires224"] for f in range(5)], 0)
     e_lo = np.mean([models[f"B_f{f}_s42_224|lowres224"] for f in range(5)], 0)
     d = patient_boot(y, patient, e_hi, e_lo, n_boot=a.n_boot)
@@ -88,7 +84,6 @@ def main(argv=None):
     print("\nMirror effect (hi-res − pre-squeezed mirror, same images, 5-model average): " +
           ", ".join(f"{k} {dm[k]:+.3f} [{d[k][0]:+.3f}, {d[k][1]:+.3f}]" for k in KEYS))
 
-    # 384 pilot vs the same fold models at 224 (hi-res mirror), paired
     if all(f"B_f{f}_s42_384|hires384" in models for f in (0, 1)):
         p384 = np.mean([models[f"B_f{f}_s42_384|hires384"] for f in (0, 1)], 0)
         p224 = np.mean([models[f"B_f{f}_s42_224|hires224"] for f in (0, 1)], 0)
@@ -100,7 +95,6 @@ def main(argv=None):
         print("| Δ 384 − 224 [CI] | " + " | ".join(f"{m384[k] - m224[k]:+.3f} [{d[k][0]:+.3f}, {d[k][1]:+.3f}]"
                                                 for k in KEYS) + " |")
 
-    # APTOS-tuned referral thresholds applied unchanged
     print("\nAPTOS thresholds (set at APTOS OOF specificity 0.95) applied to EyePACS dev (5-model average, hi-res):\n")
     print("| flag | threshold | APTOS sens/spec | EyePACS sens/spec |\n|---|---|---|---|")
     for k in (2, 3):

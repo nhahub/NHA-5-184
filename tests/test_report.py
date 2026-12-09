@@ -1,11 +1,10 @@
-
 import json
 import os
 import sys
 
 import numpy as np
-from evaluation import report as R  # noqa: E402
-import train_harness as T  # noqa: E402     (fake runs of all candidates A/B/C)
+from evaluation import report as R
+import train_harness as T
 
 
 def _fake_outputs(cand, rng, y):
@@ -40,7 +39,6 @@ def _write_runs(root):
                        "data": {"n_train": 240, "n_val": 60}, "duration_s": 600.0,
                        "metrics": M.point_metrics(res["y_true"], res["pred"], res["score_dr"], res["score_ref"])}
                 (d / "run.json").write_text(json.dumps(rec))
-    # one incomplete group
     d = root / "B_f0_s9_224"
     d.mkdir()
     y = rng.integers(0, 5, 60)
@@ -65,7 +63,6 @@ def test_report_end_to_end(tmp_path):
         assert label in text
     assert "folds present: [0]" in text
     assert "| B_f0_s1_224 |" in text
-    # idempotent
     R.main(["--runs", str(runs), "--doc", str(doc), "--n-boot", "50"])
     assert doc.read_text().count(R.START) == 1
 
@@ -82,7 +79,6 @@ def test_cross_fit_does_not_use_own_fold(tmp_path):
 
 
 def test_oof_npz_from_pandas_ids_loads_without_pickle(tmp_path):
-    """train.py must save id_code as a str array (object arrays need pickle, report.py refuses it)."""
     import pandas as pd
     ids = pd.Series(["a1", "b2"]).to_numpy().astype(str)
     np.savez_compressed(tmp_path / "o.npz", id_code=ids, y_true=np.array([0, 1]))

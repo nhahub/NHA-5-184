@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import cv2
@@ -6,11 +5,10 @@ import numpy as np
 
 from lesion_overlap import retina_mask
 
-LAST_CONV = "top_activation"                    # name of the backbone's last convolution layer
+LAST_CONV = "top_activation"
 
 
 def _parts(model):
-    """The two pieces Grad-CAM needs: the backbone (EfficientNet) and the final dense layer."""
     import tensorflow as tf
     backbone = next(layer for layer in model.layers if isinstance(layer, tf.keras.Model))
     dense = [layer for layer in model.layers if isinstance(layer, tf.keras.layers.Dense)][-1]
@@ -18,14 +16,11 @@ def _parts(model):
 
 
 def _feature_model(backbone):
-    """A small model: photo -> feature maps of the last convolution layer."""
     import tensorflow as tf
     return tf.keras.Model(backbone.inputs, backbone.get_layer(LAST_CONV).output)
 
 
 def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
-    """Grad-CAM for ONE prepared photo (RetinoGrade.prepare, values 0..255).
-    Returns (heatmap 0..1, the 5 probabilities, the target used)."""
     import tensorflow as tf
     backbone, dense = _parts(model)
     if feature_model is None:
@@ -34,12 +29,10 @@ def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
     dense_weights = tf.cast(dense.weights[0], tf.float32)
     dense_bias = tf.cast(dense.weights[1], tf.float32)
 
-    # step 1: last conv feature maps (1, 12, 12, C)
     feature_maps = tf.cast(feature_model(x, training=False), tf.float32)
 
     with tf.GradientTape() as tape:
         tape.watch(feature_maps)
-        # step 2: pooling + dense layer
         pooled = tf.reduce_mean(feature_maps, axis=(1, 2))
         logits = pooled @ dense_weights + dense_bias
         probs = tf.nn.softmax(logits)
@@ -50,14 +43,11 @@ def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
         else:
             score = logits[:, int(target)]
 
-    # step 3: gradients (12, 12, C)
     grads = tape.gradient(score, feature_maps)[0]
 
-    # step 4: weight = mean gradient; weighted sum; ReLU
     map_weights = tf.reduce_mean(grads, axis=(0, 1))
     heatmap = tf.nn.relu(tf.reduce_sum(feature_maps[0] * map_weights, axis=-1)).numpy()
 
-    # step 5: enlarge to the photo size and scale to 0..1
     size = image_0_255.shape[0]
     heatmap = cv2.resize(heatmap, (size, size), interpolation=cv2.INTER_LINEAR)
     if heatmap.max() > 0:
@@ -66,7 +56,6 @@ def gradcam(model, image_0_255: np.ndarray, target="pred", feature_model=None):
 
 
 def overlay(image_0_255: np.ndarray, heatmap: np.ndarray, alpha: float = 0.4) -> np.ndarray:
-    """The photo with the heatmap blended on top (blue = low, red = high). The black background stays black."""
     img = np.clip(np.asarray(image_0_255, np.float32), 0, 255).astype(np.uint8)
     colours = cv2.applyColorMap(np.uint8(255 * np.clip(heatmap, 0, 1)), cv2.COLORMAP_JET)
     colours = cv2.cvtColor(colours, cv2.COLOR_BGR2RGB)
@@ -76,22 +65,13 @@ def overlay(image_0_255: np.ndarray, heatmap: np.ndarray, alpha: float = 0.4) ->
     return blended
 
 
-# ------------------------------
-# Sanity check (analysis only; Adebayo et al., 2018):
-# a faithful heatmap must change with random weights.
-# ------------------------------
 def _ranks(values: np.ndarray) -> np.ndarray:
-    """Rank of each value (1 = smallest); equal values share their average rank."""
     _, position, counts = np.unique(values.ravel(), return_inverse=True, return_counts=True)
     average_rank = np.cumsum(counts) - (counts - 1) / 2.0
     return average_rank[position.ravel()]
 
 
 def spearman(a: np.ndarray, b: np.ndarray) -> float:
-    """Rank correlation of two heatmaps (-1..1).
-
-    Heatmaps hold many zeros (ReLU); they share one average rank, so they add no false correlation.
-    """
     rank_a = _ranks(a)
     rank_b = _ranks(b)
     rank_a -= rank_a.mean()
@@ -100,11 +80,9 @@ def spearman(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def randomized_copy(model, level: str = "all", seed: int = 0):
-    """Copy of the model with random weights: "head" (last layer), "top" (+ last block) or "all".
-    The input normalisation is kept."""
     import tensorflow as tf
     tf.keras.utils.set_random_seed(seed)
-    random_model = tf.keras.models.clone_model(model)      # same layers, new random weights
+    random_model = tf.keras.models.clone_model(model)
 
     if level == "all":
         trained_backbone = _parts(model)[0]
@@ -114,9 +92,8 @@ def randomized_copy(model, level: str = "all", seed: int = 0):
                 random_layer.set_weights(trained.get_weights())
         return random_model
 
-    # keep every trained weight except the randomised ones
     for trained, random_layer in zip(model.layers, random_model.layers):
-        if isinstance(trained, tf.keras.Model):             # the backbone
+        if isinstance(trained, tf.keras.Model):
             for inner, random_inner in zip(trained.layers, random_layer.layers):
                 is_top_block = inner.name.startswith(("block7", "top_"))
                 if level == "top" and is_top_block:
@@ -129,8 +106,6 @@ def randomized_copy(model, level: str = "all", seed: int = 0):
 
 
 def randomization_check(model, images_0_255, target="pred", levels=("head", "top", "all"), retina_fn=None) -> dict:
-    """Correlation of trained vs random-model heatmaps (inside the retina); it must drop clearly.
-    "between_images" (heatmaps of different photos) is the reference."""
     features = _feature_model(_parts(model)[0])
     maps, targets, masks = [], [], []
     for img in images_0_255:
@@ -140,10 +115,9 @@ def randomization_check(model, images_0_255, target="pred", levels=("head", "top
         masks.append(retina_fn(img) if retina_fn else np.ones(heatmap.shape, bool))
 
     def correlation(a, b, mask):
-        """Rank correlation inside the retina, or NaN when one map is flat."""
         if np.ptp(a[mask]) > 0 and np.ptp(b[mask]) > 0:
             return spearman(a[mask], b[mask])
-        return float("nan")                              # a constant map has no ranks
+        return float("nan")
 
     out = {"n": len(maps),
            "between_images": [correlation(maps[i], maps[i - 1], masks[i] & masks[i - 1])

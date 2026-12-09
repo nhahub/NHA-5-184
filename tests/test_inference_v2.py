@@ -1,4 +1,3 @@
-#Inference contract of model v2 (no TensorFlow, synthetic images).
 import json
 import os
 import re
@@ -17,7 +16,6 @@ V1_KEYS = {"model_version", "grade", "grade_name", "stage1_dr_probability", "sta
 
 
 def read(*parts):
-    """Text of a file; for a notebook, the code of all its code cells."""
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         text = f.read()
     if parts[-1].endswith(".ipynb"):
@@ -28,7 +26,6 @@ def read(*parts):
 
 
 def fundus(h=700, w=900, seed=0, white_frame=False):
-    """Synthetic fundus-like RGB photo: textured disc on black, plus a bright 'optic disc' and dark spots."""
     rng = np.random.default_rng(seed)
     img = np.zeros((h, w, 3), np.uint8)
     yy, xx = np.mgrid[:h, :w]
@@ -44,7 +41,6 @@ def fundus(h=700, w=900, seed=0, white_frame=False):
     return img
 
 
-# --- configuration ---
 def test_constants_match_the_frozen_config():
     cfg = json.loads(read("docs", "frozen_config.json"))
     assert R.REFERABLE_THRESHOLD == cfg["thresholds"]["referable"]
@@ -65,7 +61,6 @@ def test_image_size_is_one_setting():
     assert len(re.findall(r"\b384\b", "\n".join(lines))) == 1
 
 
-# --- preprocessing parity with training ---
 class _Capture:
     def predict_on_batch(self, x):
         self.x = np.array(x)
@@ -77,18 +72,16 @@ class _Capture:
 def test_inference_input_is_bit_exact_with_training(tmp_path, kw):
     path = str(tmp_path / "eye.png")
     cv2.imwrite(path, cv2.cvtColor(fundus(**kw), cv2.COLOR_RGB2BGR))
-    # what training stored (uint8) and fed to the model
     stored = np.round(R.preprocess_rgb(R.load_rgb(path), 384) * 255).astype(np.uint8)
     np.save(tmp_path / "x.npy", stored[None])
     cap = _Capture()
     D.predict_memmap(cap, np.load(tmp_path / "x.npy"), [0], batch_size=1)
-    # inference: exactly the code path of RetinoGrade.prepare
     model_input = R.to_model_input(R.preprocess_rgb(R.load_rgb(path), R.IMG_SIZE))
     assert model_input.dtype == np.float32
     np.testing.assert_array_equal(cap.x[0], model_input)
     with open(path, "rb") as f:
         raw = f.read()
-    for src in (raw, R.load_rgb(path)):                                    # bytes and arrays give the same input
+    for src in (raw, R.load_rgb(path)):
         np.testing.assert_array_equal(R.to_model_input(R.preprocess_rgb(R.load_rgb(src))), model_input)
 
 
@@ -100,15 +93,14 @@ def test_training_kernels_still_use_the_same_expression(kernel):
 def test_transform_mask_stays_aligned_with_the_image():
     img = fundus(h=900, w=1300, seed=5)
     mask = np.zeros(img.shape[:2], np.uint8)
-    cv2.circle(mask, (1300 // 2 + 130, 450), 45, 1, -1)                    # the bright optic disc drawn by fundus()
+    cv2.circle(mask, (1300 // 2 + 130, 450), 45, 1, -1)
     out, geom = R.preprocess_rgb(img, return_geometry=True)
     m = R.transform_mask(mask, geom).astype(bool)
     assert 50 < m.sum() < 5000
     bright = out.mean(2)
-    assert bright[m].mean() > bright[~m & (bright > 0.1)].mean() + 0.2     # the mask sits on the bright disc
+    assert bright[m].mean() > bright[~m & (bright > 0.1)].mean() + 0.2
 
 
-# --- output contract ---
 def test_every_v1_key_is_kept_and_legacy_keys_are_derived():
     r = R.v2_result(np.array([0.10, 0.20, 0.40, 0.20, 0.10]))
     assert V1_KEYS <= set(r) and r["model_version"] == "v2"
@@ -119,13 +111,13 @@ def test_every_v1_key_is_kept_and_legacy_keys_are_derived():
     assert cond["Moderate"] == pytest.approx(0.40 / 0.90)
     assert r["p_referable"] == pytest.approx(0.70) and r["p_sight_threatening"] == pytest.approx(0.30)
     assert r["threshold"] == r["thresholds"]["referable"] == R.REFERABLE_THRESHOLD
-    json.dumps(r)                                                          # plain JSON types only
+    json.dumps(r)
 
 
 def test_flags_use_the_frozen_thresholds_not_the_grade():
     eps = 1e-6
     t = R.REFERABLE_THRESHOLD
-    assert R.v2_result([1 - t - eps, 0, t + eps, 0, 0])["referable"] is True      # grade 0, flag on
+    assert R.v2_result([1 - t - eps, 0, t + eps, 0, 0])["referable"] is True
     assert R.v2_result([1 - t + eps, 0, t - eps, 0, 0])["referable"] is False
     t = R.SIGHT_THREATENING_THRESHOLD
     assert R.v2_result([1 - t - eps, 0, 0, t + eps, 0])["sight_threatening"] is True
@@ -149,7 +141,6 @@ def test_five_grades_only():
                         assert "screening_level" not in fh.read(), f
 
 
-# --- loading options ---
 def test_model_path_resolution(tmp_path, monkeypatch):
     f = tmp_path / "m.keras"
     f.write_bytes(b"x")
@@ -161,7 +152,7 @@ def test_model_path_resolution(tmp_path, monkeypatch):
 
 def test_only_v2_models_are_loaded():
     with pytest.raises(TypeError):
-        R.RetinoGrade("stage1.keras", "stage2.keras")                      # the old two-model call is refused
+        R.RetinoGrade("stage1.keras", "stage2.keras")
 
 
 @pytest.mark.parametrize("bad", [b"not an image", np.zeros((10, 10)), np.zeros((10, 10, 3), np.float32)])
@@ -171,7 +162,6 @@ def test_bad_inputs_raise_value_error(bad):
 
 
 def test_file_names_with_arabic_letters_can_be_read(tmp_path):
-    """cv2.imread cannot open such names on Windows."""
     import cv2
     img = fundus(h=300, w=400)
     f = tmp_path / "صورة عين.png"
@@ -193,7 +183,7 @@ def test_empty_input_is_a_value_error_and_streams_are_rewound(tmp_path):
             R.load_rgb(bad)
     img = fundus(h=300, w=400)
     stream = io.BytesIO(cv2.imencode(".png", img[..., ::-1])[1].tobytes())
-    stream.read()                                                          # someone read it before
+    stream.read()
     np.testing.assert_array_equal(R.load_rgb(stream), img)
 
 
@@ -203,4 +193,4 @@ def test_default_model_path_works_from_any_folder(tmp_path, monkeypatch):
     assert os.path.isabs(p) and p.replace("\\", "/").endswith(R.DEFAULT_MODEL_PATH)
     (tmp_path / "models").mkdir()
     (tmp_path / R.DEFAULT_MODEL_PATH).write_bytes(b"x")
-    assert R.default_path(R.DEFAULT_MODEL_PATH) == R.DEFAULT_MODEL_PATH    # a file in the current folder comes first
+    assert R.default_path(R.DEFAULT_MODEL_PATH) == R.DEFAULT_MODEL_PATH

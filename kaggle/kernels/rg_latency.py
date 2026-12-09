@@ -1,4 +1,3 @@
-
 import glob
 import json
 import os
@@ -7,7 +6,7 @@ import sys
 import time
 import zipfile
 
-CONFIG = {}  # <- injected by make_kernel.py
+CONFIG = {}
 
 OUT, INPUT = "/kaggle/working", "/kaggle/input"
 N_IMAGES, WARMUP = 30, 3
@@ -37,8 +36,6 @@ def worker(img: int, threads: int, mode: str):
     from model_io import load_model
     model = load_model(D.find_file(f"B_f0_s42_{img}_model.keras"))
     meta = pd.read_csv(D.find_file("aptos_v2_meta.csv"))
-    # fold-0 check images (no test data); their stored GPU
-    # predictions are the reference for the CPU outputs
     ids = meta.id_code[(meta.split == "train") & (meta.fold == 0)].iloc[:N_IMAGES + WARMUP].tolist()
     oof = np.load(glob.glob(f"{INPUT}/**/B_f0_s42_{img}/oof_preds.npz", recursive=True)[0])
     gpu = dict(zip(oof["id_code"].astype(str), oof["probs5"]))
@@ -53,7 +50,7 @@ def worker(img: int, threads: int, mode: str):
         if i >= WARMUP:
             pre.append(t1 - t0)
             inf.append(t2 - t1)
-    q = lambda v, p: round(float(np.percentile(v, p)) * 1000, 1)  # noqa: E731
+    q = lambda v, p: round(float(np.percentile(v, p)) * 1000, 1)
     tot = np.array(pre) + np.array(inf)
     np.save(f"{OUT}/_probs_{img}_{mode}.npy", np.array(outs))
     ref = np.array([gpu[i] for i in ids])

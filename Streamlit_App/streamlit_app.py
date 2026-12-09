@@ -1,4 +1,3 @@
-
 import base64
 import io
 import logging
@@ -16,18 +15,18 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "DR_Classification"))
 sys.path.insert(0, os.path.join(ROOT, "Quality_Gate"))
-import quality as Q  # noqa: E402
-import retinograde_inference as R  # noqa: E402  (no TensorFlow: only file reading, names and thresholds)
+import quality as Q
+import retinograde_inference as R 
 
 st.set_page_config(page_title="RetinoGrade", page_icon="👁", layout="wide")
 
 API_URL = os.environ.get("RG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 START_API = "uvicorn Backend_API.API:app --host 127.0.0.1 --port 8000"
 MAX_MB = 25
-MAX_MEGAPIXELS = 60                                     # fundus cameras give about 1-20; a tiny file can hide a huge image
-SHOWN_SIDE = 1000                                       # the uploaded photo is shrunk to this for display only
-GRADE_COLORS = ["#388e3c", "#8d8b1e", "#ef6c00", "#e64a19", "#d32f2f"]      # readable on the dark and the light theme
-CACHE = {"show_spinner": False, "ttl": 600}             # small caches that expire: photos should not pile up in memory
+MAX_MEGAPIXELS = 60
+SHOWN_SIDE = 1000
+GRADE_COLORS = ["#388e3c", "#8d8b1e", "#ef6c00", "#e64a19", "#d32f2f"]
+CACHE = {"show_spinner": False, "ttl": 600}
 HEATMAPS = {"Referral decision (grade ≥ 2)": "referable", "Predicted grade": "pred"}
 
 
@@ -37,7 +36,6 @@ class ApiError(Exception):
 
 @st.cache_data(max_entries=2, **CACHE)
 def decode(data: bytes) -> np.ndarray:
-   # Bytes -> RGB, refusing images with too many pixels before they are decoded (only the header is read).
     try:
         w, h = Image.open(io.BytesIO(data)).size
     except Image.DecompressionBombError:
@@ -51,7 +49,6 @@ def decode(data: bytes) -> np.ndarray:
 
 @st.cache_data(max_entries=8, **CACHE)
 def analyse(data: bytes, heatmap: str) -> dict:
-    #Send the photo to the API. Raises ApiError with a readable message for a 4xx answer
     r = requests.post(f"{API_URL}/predict", files={"file": ("photo", data)}, params={"heatmap": heatmap}, timeout=180)
     if 400 <= r.status_code < 500:
         raise ApiError(r.json().get("detail", "The API refused this file."))
@@ -64,17 +61,14 @@ def analyse(data: bytes, heatmap: str) -> dict:
 
 
 def image_from_data_url(url: str) -> np.ndarray:
-    # A picture sent by the API (PNG data URL) -> an RGB image to show on the page."""
     return np.array(Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB"))
 
 
 def percent(p: float) -> str:
-    #p in 0..1. Never '100%': the model is never certain."""
     return ">99%" if p >= 0.995 else f"{p:.0%}"
 
 
 def probability_chart(probs_percent: dict) -> alt.Chart:
-    #Grades 0-4 from top to bottom on a fixed 0-100% axis, so bars can be compared between photos."""
     d = pd.DataFrame({"grade": [f"{k} {n}" for k, n in enumerate(R.CLASS_NAMES)],
                       "probability": [probs_percent[n] / 100 for n in R.CLASS_NAMES]})
     return alt.Chart(d).mark_bar().encode(
@@ -85,14 +79,12 @@ def probability_chart(probs_percent: dict) -> alt.Chart:
 
 
 def shrink(img: np.ndarray) -> np.ndarray:
-    #Make a big photo smaller for display only (the API always gets the original)."""
     f = SHOWN_SIDE / max(img.shape[:2])
     return img if f >= 1 else cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
 
 
 
 st.title("RetinoGrade - diabetic retinopathy grading")
-# outside the project folder Streamlit would listen to the network
 if st.get_option("server.address") not in ("localhost", "127.0.0.1", "::1") and not os.environ.get("RG_ALLOW_NETWORK"):
     st.error("Stopped: other devices on the network could open this page. Start the app from the project folder, "
              "or add --server.address localhost to the command.")
@@ -132,12 +124,10 @@ if min(img.shape[:2]) < Q.MIN_SIDE:
     st.error(f"The image is too small ({img.shape[1]}×{img.shape[0]} px). Please upload the original photo.")
     st.stop()
 
-# heatmap choice (part of the API call); its button is further down
 choice = st.session_state.get("heatmap_choice", next(iter(HEATMAPS)))
 
 
 def call_api(heatmap: str):
-    # Ask the API about the photo; on any problem show a clear message and stop the page.
     try:
         return analyse(data, heatmap)
     except requests.exceptions.ConnectionError:
@@ -148,7 +138,7 @@ def call_api(heatmap: str):
     except ApiError as e:
         st.error(f"The photo could not be analysed. {e}")
     except Exception:
-        logging.exception("analysis failed")            # details go to the terminal, not to the page
+        logging.exception("analysis failed")
         st.error("The photo could not be analysed. Please try another photo; the details are in the API terminal.")
     st.stop()
 
@@ -182,7 +172,7 @@ with right:
               help="Temperature-scaled probability of the predicted grade (see docs/components/calibration_review.md).")
     rev = result["review"]
     if rev and rev["needs_review"]:
-        st.error("👤 **Needs human review**\n\n" + "\n".join(f"- {r}" for r in rev["reasons"]))
+        st.error("**Needs human review**\n\n" + "\n".join(f"- {r}" for r in rev["reasons"]))
     t = dr["thresholds"]
     c1, c2 = st.columns(2)
     c1.metric("Referable DR (grade ≥ 2)", "YES" if dr["referable"] else "no",

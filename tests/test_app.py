@@ -1,4 +1,3 @@
-
 import os
 import sys
 
@@ -8,17 +7,17 @@ import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, os.path.dirname(__file__))
-from test_inference_v2 import fundus  # noqa: E402
+from test_inference_v2 import fundus
 
 pytest.importorskip("tensorflow")
 pytest.importorskip("streamlit")
 pytest.importorskip("fastapi")
-pytest.importorskip("httpx")                                    # needed by FastAPI's TestClient
-import requests  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from streamlit.testing.v1 import AppTest  # noqa: E402
+pytest.importorskip("httpx")
+import requests
+from fastapi.testclient import TestClient
+from streamlit.testing.v1 import AppTest
 
-import retinograde_inference as R  # noqa: E402
+import retinograde_inference as R
 
 MODEL = os.environ.get(R.MODEL_ENV) or os.path.join(ROOT, R.DEFAULT_MODEL_PATH)
 pytestmark = pytest.mark.skipif(not os.path.isfile(MODEL), reason="real v2 model file not available")
@@ -27,7 +26,6 @@ APP = os.path.join(ROOT, "Streamlit_App", "streamlit_app.py")
 
 @pytest.fixture(autouse=True)
 def api_in_process(monkeypatch):
-    """requests.post(<API_URL>/predict, ...) from the page goes to the real API app, in this process."""
     monkeypatch.setenv("RG_API_LAZY", "1")
     monkeypatch.setenv(R.MODEL_ENV, MODEL)
     sys.path.insert(0, ROOT)
@@ -40,14 +38,13 @@ def api_in_process(monkeypatch):
 
 
 def run(data=None, gate=False):
-    """gate=False switches the quality gate off, so the tests do not depend on the gate's opinion of a drawing."""
     import streamlit as st
     from streamlit import config
     os.environ["RG_APP_TEST"] = "1"
     os.environ["RG_APP_TEST_NO_GATE"] = "" if gate else "1"
-    if not config.get_option("server.address"):                # pytest was started outside the project folder
+    if not config.get_option("server.address"):
         config.set_option("server.address", "localhost")
-    st.cache_data.clear()                                      # every test asks the API again
+    st.cache_data.clear()
     at = AppTest.from_file(APP, default_timeout=300)
     if data is not None:
         at.session_state["test_bytes"] = data
@@ -74,15 +71,15 @@ def test_photo_gives_grade_flags_probabilities_and_disclaimer():
     assert not at.exception
     t = text(at)
     assert "Grade" in t and R.DISCLAIMER in t
-    assert len(at.metric) == 3                                # confidence, referable, sight-threatening
+    assert len(at.metric) == 3
     labels = {m.label for m in at.metric}
     assert {"Calibrated confidence", "Referable DR (grade ≥ 2)", "Sight-threatening DR (grade ≥ 3)"} == labels
-    assert "Grad-CAM" in t and len(at.get("imgs")) == 3        # uploaded photo, prepared image, heatmap
+    assert "Grad-CAM" in t and len(at.get("imgs")) == 3
 
 
 def test_heatmap_toggle_asks_the_api_for_the_other_map():
     at = run(png(fundus(h=900, w=1200, seed=3)))
-    assert at.radio[0].value == "Referral decision (grade ≥ 2)"      # the more reliable map is the default
+    assert at.radio[0].value == "Referral decision (grade ≥ 2)"
     at.radio[0].set_value("Predicted grade").run()
     assert not at.exception and len(at.metric) == 3
     assert "Heatmap: predicted grade" in str(at.get("imgs")[2].proto)
@@ -91,8 +88,8 @@ def test_heatmap_toggle_asks_the_api_for_the_other_map():
 @pytest.mark.parametrize("data,expected", [
     (b"this is not an image", "could not be read"),
     (b"", "could not be read"),
-    (png(np.zeros((8000, 8000, 3), np.uint8)), "too many pixels"),          # 64 megapixels in a tiny file
-    (png(np.zeros((16000, 16000, 3), np.uint8)), "too many pixels"),        # Pillow refuses this one by itself
+    (png(np.zeros((8000, 8000, 3), np.uint8)), "too many pixels"),
+    (png(np.zeros((16000, 16000, 3), np.uint8)), "too many pixels"),
     (png(np.full((40, 500, 3), 80, np.uint8)), "too small"),
 ])
 def test_bad_files_are_explained_not_crashed(data, expected):
@@ -106,7 +103,6 @@ def test_huge_file_is_refused():
 
 
 def test_rejected_photo_shows_no_grade():
-    """With the real quality gate on, a drawing that the gate rejects must give the retake message and NO grade."""
     import quality as Q
     gate_path = os.environ.get(Q.MODEL_ENV) or os.path.join(ROOT, Q.DEFAULT_MODEL_PATH)
     if not os.path.isfile(gate_path):
@@ -116,7 +112,7 @@ def test_rejected_photo_shows_no_grade():
     assert not at.exception
     assert any("too low to grade" in e.value for e in at.error)
     import re
-    assert not at.metric and re.search(r"Grade \d -", text(at)) is None    # the sidebar only lists the grade names
+    assert not at.metric and re.search(r"Grade \d -", text(at)) is None
 
 
 def test_page_shows_no_technical_json_and_no_internal_status():
@@ -176,7 +172,7 @@ def test_page_refuses_to_run_open_to_the_network(monkeypatch):
         config.set_option("server.address", "0.0.0.0")
         at = run(png(fundus(h=700, w=900, seed=12)))
         assert any("Stopped" in e.value for e in at.error) and not at.metric
-        monkeypatch.setenv("RG_ALLOW_NETWORK", "1")                        # a deliberate deployment
+        monkeypatch.setenv("RG_ALLOW_NETWORK", "1")
         assert len(run(png(fundus(h=700, w=900, seed=12))).metric) == 3
     finally:
         config.set_option("server.address", old)

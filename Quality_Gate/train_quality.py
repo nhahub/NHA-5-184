@@ -1,22 +1,3 @@
-"""
-Training the image-quality gate (Good / Usable / Reject, EyeQ labels). Runs on a Kaggle GPU.
-
-The recipe:
-    model     EfficientNetB0 (ImageNet weights) -> average pooling -> dropout 0.3 -> 3-class softmax, 224 x 224
-    data      quality_u8.npy + quality_meta.csv from the rg-quality-data kernel, split by patient:
-                qtrain  EyePACS "rest" patients, to learn from
-                qval    EyePACS "rest" patients, to pick the best epoch
-                qtest   EyePACS dev patients, scored once at the end (nothing is chosen on them)
-              The EyePACS held-out TEST patients are not in the file at all.
-    phase 1   2 epochs, backbone frozen, learning rate 1e-3
-    phase 2   up to 10 epochs, whole backbone, learning rate 1e-4 falling along a cosine curve
-    best epoch the epoch with the best macro-F1 on qval
-    augment   flips and quarter turns only: changing brightness or contrast would change the very
-              thing the labels describe
-    seeds     42, 7 and 1234 (to see the spread); the app uses seed 42, chosen beforehand
-
-How it was run:  main()   (kernel rg-quality-train)
-"""
 from __future__ import annotations
 
 import json
@@ -27,19 +8,18 @@ import time
 import numpy as np
 
 PROJECT_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(PROJECT_FOLDER, "DR_Classification"))                # data loading, metrics
-sys.path.insert(0, os.path.join(PROJECT_FOLDER, "DR_Classification", "training"))    # model-building helpers
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))                        # this folder
-import quality_metrics as Q                          # noqa: E402
-import train as T                                    # noqa: E402   (shared model-building helpers)
-from data import aptos_v2 as D                       # noqa: E402
+sys.path.insert(0, os.path.join(PROJECT_FOLDER, "DR_Classification"))
+sys.path.insert(0, os.path.join(PROJECT_FOLDER, "DR_Classification", "training"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import quality_metrics as Q
+import train as T
+from data import aptos_v2 as D
 
 DEFAULTS = dict(seeds=[42, 7, 1234], batch=64, epochs_head=2, epochs_ft=10, lr_head=1e-3, lr_ft=1e-4, dropout=0.3,
                 class_weight_power=0.5, patience=4, out_dir="/kaggle/working/runs", quick_test=False)
 
 
 def augment(images, rng):
-    """(N, S, S, 3) uint8 -> each image turned by a random multiple of 90 degrees, and flipped half the time."""
     out = np.empty_like(images)
     for i, img in enumerate(images):
         img = np.rot90(img, int(rng.integers(4)))
@@ -48,7 +28,6 @@ def augment(images, rng):
 
 
 def dataset(X, idx, y, w, batch, seed, training):
-    """A tf.data pipeline that reads the images from the stored array batch by batch."""
     import tensorflow as tf
     rng = np.random.default_rng(seed)
     ds = tf.data.Dataset.from_tensor_slices((idx.astype(np.int64), y.astype(np.int32), w.astype(np.float32)))
@@ -57,16 +36,14 @@ def dataset(X, idx, y, w, batch, seed, training):
     size = X.shape[1]
 
     def load(batch_idx):
-        """Read one batch of images from the stored array (turned and flipped when training)."""
         order = np.argsort(batch_idx)
         images = np.empty((len(batch_idx), size, size, 3), np.uint8)
-        images[order] = X[np.sort(batch_idx)]                # sorted reads are faster on a memory-mapped file
+        images[order] = X[np.sort(batch_idx)]
         if training:
             images = augment(images, rng)
         return images.astype(np.float32)
 
     def to_tensors(batch_idx, labels, weights):
-        """Turn the batch reader into a TensorFlow step and tell TensorFlow the image size."""
         images = tf.numpy_function(load, [batch_idx], tf.float32)
         images.set_shape([None, size, size, 3])
         return images, labels, weights
@@ -75,7 +52,6 @@ def dataset(X, idx, y, w, batch, seed, training):
 
 
 def run_seed(cfg, X, meta, seed):
-    """Train one quality model with one seed; save it with its predictions and scores."""
     import tensorflow as tf
     start_time = time.time()
     T.set_seeds(seed)
@@ -91,10 +67,8 @@ def run_seed(cfg, X, meta, seed):
     best = {"score": -1.0, "weights": None, "wait": 0}
 
     class KeepBest(tf.keras.callbacks.Callback):
-        """After every epoch: macro-F1 on qval; remember the best weights; stop when it stops improving."""
 
         def on_epoch_end(self, epoch, logs=None):
-            """Called by Keras after every epoch: macro-F1 on qval, keep the best weights, stop early."""
             probs = D.predict_memmap(self.model, X, idx["qval"])
             score = Q.macro_f1(quality[idx["qval"]], probs.argmax(1))
             log.append({"phase": self.phase, "epoch": epoch, "qval_macro_f1": score, "loss": float(logs["loss"])})
@@ -108,13 +82,11 @@ def run_seed(cfg, X, meta, seed):
 
     keeper = KeepBest()
 
-    # phase 1: only the new last layer learns
     keeper.phase = "head"
     best["wait"] = 0
     T._compile(model, "softmax3", cfg["lr_head"])
     model.fit(train_ds, epochs=1 if cfg["quick_test"] else cfg["epochs_head"], callbacks=[keeper], verbose=2)
 
-    # phase 2: whole network learns, cosine learning rate
     keeper.phase = "finetune"
     best["wait"] = 0
     T._unfreeze(backbone, -1)
@@ -123,7 +95,6 @@ def run_seed(cfg, X, meta, seed):
     model.fit(train_ds, epochs=1 if cfg["quick_test"] else cfg["epochs_ft"], callbacks=[keeper], verbose=2)
     model.set_weights(best["weights"])
 
-    # predictions, scores and the model file
     out_dir = os.path.join(cfg["out_dir"], f"quality_s{seed}")
     os.makedirs(out_dir, exist_ok=True)
     record = {"run_id": f"quality_s{seed}", "seed": seed, "config": cfg, "code_version": T._code_version(),
@@ -147,7 +118,6 @@ def run_seed(cfg, X, meta, seed):
 
 
 def main(overrides=None):
-    """Train one model per seed in cfg["seeds"]."""
     import pandas as pd
     import tensorflow as tf
     cfg = {**DEFAULTS, **(overrides or {})}
@@ -157,7 +127,6 @@ def main(overrides=None):
     X = np.load(path, mmap_mode="r")
     meta = pd.read_csv(os.path.join(os.path.dirname(path), "quality_meta.csv"), dtype={"patient": str})
 
-    # guards: the three parts exist, and no patient is in two parts
     assert len(X) == len(meta) and set(meta.split) == {"qtrain", "qval", "qtest"}
     for a, b in (("qtrain", "qval"), ("qtrain", "qtest"), ("qval", "qtest")):
         assert not set(meta.patient[meta.split == a]) & set(meta.patient[meta.split == b]), (a, b)

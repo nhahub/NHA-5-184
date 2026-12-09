@@ -1,24 +1,19 @@
-
 from __future__ import annotations
 
 import cv2
 import numpy as np
 
-TYPES = ("MA", "HE", "EX", "SE")            # microaneurysms, haemorrhages, hard / soft exudates
+TYPES = ("MA", "HE", "EX", "SE")
 KS = (5, 10, 20)
-BACKGROUND_MAX = 12.0                       # lowest threshold retina_mask may use (max channel, 0..255)
+BACKGROUND_MAX = 12.0
 
 
 def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
-    """Prepared photo -> True inside the retina, False on the black background.
-    The threshold sits between the darkest corner and the centre; only the largest region is kept."""
     brightness = np.clip(np.asarray(image_0_255, np.float32), 0, 255).astype(np.uint8).max(axis=2)
     size = brightness.shape[0]
 
-    # 1. smooth away single noisy pixels
     smooth = cv2.medianBlur(brightness, 7)
 
-    # 2. threshold 15% between darkest corner and centre
     c = size // 16
     corners = [smooth[:c, :c], smooth[:c, -c:], smooth[-c:, :c], smooth[-c:, -c:]]
     darkest_corner = min(float(np.median(corner)) for corner in corners)
@@ -26,7 +21,6 @@ def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
     level = max(BACKGROUND_MAX, darkest_corner + 0.15 * (centre - darkest_corner))
     mask = (smooth > level).astype(np.uint8)
 
-    # 3. remove specks; keep the largest region, filled
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -37,7 +31,6 @@ def retina_mask(image_0_255: np.ndarray) -> np.ndarray:
 
 
 def dilate(mask: np.ndarray, tol: int) -> np.ndarray:
-    """Grow a mask by `tol` pixels in every direction (tolerance for the coarse heatmap)."""
     if tol <= 0:
         return mask.astype(bool)
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tol + 1, 2 * tol + 1))
@@ -45,7 +38,6 @@ def dilate(mask: np.ndarray, tol: int) -> np.ndarray:
 
 
 def top_k_region(heat: np.ndarray, retina: np.ndarray, k: float) -> np.ndarray:
-    """Bool mask of the hottest k% of the retina pixels (exact count, ties broken by position)."""
     idx = np.flatnonzero(retina)
     n = max(1, int(round(len(idx) * k / 100)))
     order = np.argsort(-heat.ravel()[idx], kind="stable")
@@ -55,8 +47,6 @@ def top_k_region(heat: np.ndarray, retina: np.ndarray, k: float) -> np.ndarray:
 
 
 def metrics(heat: np.ndarray, lesion: np.ndarray, retina: np.ndarray, tol: int = 16) -> dict:
-    """How well one heatmap agrees with the lesion mask: pointing, energy and top-k% overlap."""
-    # heat inside the retina only; lesions grown by `tol` px
     heat = np.where(retina, np.maximum(heat, 0), 0).astype(np.float64)
     lesion = lesion & retina
     big = dilate(lesion, tol) & retina
@@ -77,7 +67,6 @@ def metrics(heat: np.ndarray, lesion: np.ndarray, retina: np.ndarray, tol: int =
 
 
 def random_expectation(lesion: np.ndarray, retina: np.ndarray, tol: int = 16) -> dict:
-    """Analytic expectation of `metrics` for a heatmap that is random in the retina."""
     big = dilate(lesion & retina, tol) & retina
     f = float(big.sum() / retina.sum())
     out = {"lesion_fraction": f, "pointing": f, "energy": f}
@@ -89,13 +78,11 @@ def random_expectation(lesion: np.ndarray, retina: np.ndarray, tol: int = 16) ->
 
 
 def gaussian_map(shape, centre, sigma) -> np.ndarray:
-    """A round 'heatmap' centred on one point (used for the centre and optic-disc baselines)."""
     yy, xx = np.mgrid[:shape[0], :shape[1]]
     return np.exp(-((yy - centre[0]) ** 2 + (xx - centre[1]) ** 2) / (2 * sigma ** 2))
 
 
 def baseline_map(kind: str, retina: np.ndarray, optic_disc: np.ndarray | None = None) -> np.ndarray:
-    """kind "centre" or "optic_disc" (needs the OD mask; falls back to the retina centre)."""
     ys, xs = np.nonzero(retina)
     c, r = (ys.mean(), xs.mean()), (retina.sum() / np.pi) ** 0.5
     sigma = 0.25 * r
@@ -106,7 +93,6 @@ def baseline_map(kind: str, retina: np.ndarray, optic_disc: np.ndarray | None = 
 
 
 def bootstrap_mean_diff(a: np.ndarray, b: np.ndarray, n_boot: int = 2000, seed: int = 0):
-    """Mean of (a - b) over images with a 95% bootstrap CI (paired by image)."""
     d = np.asarray(a, float) - np.asarray(b, float)
     d = d[np.isfinite(d)]
     rng = np.random.default_rng(seed)

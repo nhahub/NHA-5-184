@@ -2,4 +2,7 @@
 .venv-tf/
 __pycache__/
 .idea/
-*.pyc
+*.pyc__pycache__/
+*.py[cod]
+.venv/
+.venv-app/

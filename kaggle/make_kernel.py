@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import argparse
@@ -13,20 +12,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(ROOT, "kaggle", "_build")
 RUNS = os.path.join(ROOT, "kaggle", "runs")
 KERNEL_SRC = os.path.join(ROOT, "kaggle", "kernels")
-PRIVATE_FIGS = os.path.join(ROOT, "docs", "figures_private")      # gitignored: figures derived from competition images
+PRIVATE_FIGS = os.path.join(ROOT, "docs", "figures_private")
 
 USER = "omarashour206"
 CODE_DS = f"{USER}/retinograde-code"
 CODE_PARTS = ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "experiments")
 APTOS = "aptos2019-blindness-detection"
 APTOS_PRE = f"{USER}/aptos2019-preprocessed-dataset"
-V1_MODELS = f"{USER}/aptos-stage1-models"          # best_binary_dr_model.keras (=stage1_v1) + best_severity_model.keras
-EYEPACS = "sovitrath/diabetic-retinopathy-2015-data-colored-resized"   # pre-squeezed to 224x224
-EYEPACS_HIRES = "tanlikesmath/diabetic-retinopathy-resized"           # ~1024px, aspect ratio kept
-FINAL_MODEL = f"{USER}/rg-final-model"                                # frozen v2 model + its EyePACS dev predictions
-IDRID = "aaryapatel98/indian-diabetic-retinopathy-image-dataset"   # official layout incl. lesion masks
+V1_MODELS = f"{USER}/aptos-stage1-models"
+EYEPACS = "sovitrath/diabetic-retinopathy-2015-data-colored-resized"
+EYEPACS_HIRES = "tanlikesmath/diabetic-retinopathy-resized"
+FINAL_MODEL = f"{USER}/rg-final-model"
+IDRID = "aaryapatel98/indian-diabetic-retinopathy-image-dataset"
 
-# Only these (small) files are ever downloaded from kernel outputs.
 SMALL_OUTPUTS = r".*(run\.json|latency\.json|eyepacs_dev_preds\.npz|eyepacs_dev_scores\.npz|final_test_preds\.npz|oof_preds\.npz|test_preds\.npz|qval_preds\.npz|qtest_preds\.npz|v1_repro\.json|val_probs_v1\.npz|recon\.json|_summary\.json|\.csv|pip_freeze\.txt|\.md|\.log)$"
 
 SPECS = {
@@ -36,53 +34,38 @@ SPECS = {
                         datasets=[CODE_DS, APTOS_PRE, V1_MODELS]),
     "rg-data-v2": dict(script="rg_data_v2.ipynb", gpu=False, internet=False,
                        competitions=[APTOS], datasets=[CODE_DS, IDRID], kernels=[f"{USER}/rg-recon"]),
-    "rg-train": dict(script="rg_train.ipynb", gpu=True, internet=True,      # internet: ImageNet weights
+    "rg-train": dict(script="rg_train.ipynb", gpu=True, internet=True,
                      datasets=[CODE_DS], kernels=[f"{USER}/rg-data-v2"]),
-    # same trainer on the 384px arrays
     "rg-train-384": dict(script="rg_train.ipynb", gpu=True, internet=True,
                          datasets=[CODE_DS], kernels=[f"{USER}/rg-data-v2-384"]),
-    # headroom checks 1+2 (train pool only)
     "rg-headroom": dict(script="rg_headroom.ipynb", gpu=False, internet=True, competitions=[APTOS], datasets=[CODE_DS],
                         kernels=[f"{USER}/rg-data-v2"] + [f"{USER}/rg-train-b-s{s}" for s in (42, 7, 1234)]),
-    # headroom check 4: EyePACS dev, prediction only
     "rg-eyepacs-dev": dict(script="rg_eyepacs_dev.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS, EYEPACS_HIRES],
                            kernels=[f"{USER}/rg-recon", f"{USER}/rg-train-b-s42", f"{USER}/rg-train-384-b-pilot"]),
-    # EyePACS arrays for mixed training (no test patients)
     "rg-eyepacs-data": dict(script="rg_eyepacs_data.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                             kernels=[f"{USER}/rg-recon", f"{USER}/rg-eyepacs-dev"]),
-    # mixed APTOS + EyePACS training at 384
     "rg-train-mix": dict(script="rg_train.ipynb", gpu=True, internet=True, datasets=[CODE_DS],
                          kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-data"]),
-    # the ONE-TIME test (APTOS, IDRiD, EyePACS)
     "rg-final-test": dict(script="rg_final_test.ipynb", gpu=True, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                           kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-dev", f"{USER}/rg-recon"]),
-    # score models on EyePACS dev (prediction only)
     "rg-score-dev": dict(script="rg_score_dev.ipynb", gpu=False, internet=False, datasets=[CODE_DS],
                          kernels=[f"{USER}/rg-eyepacs-data"]),
-    # same one-shot test on CPU (used when the GPU queue is stuck; ~1.5 h)
     "rg-final-test-cpu": dict(script="rg_final_test.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                               kernels=[f"{USER}/rg-data-v2-384", f"{USER}/rg-eyepacs-dev", f"{USER}/rg-recon"]),
-    # check the EyeQ labels match the right pictures
     "rg-eyeq-verify": dict(script="rg_eyeq_verify.ipynb", gpu=False, internet=False, datasets=[EYEPACS, EYEPACS_HIRES],
                            kernels=[f"{USER}/rg-recon"]),
-    # quality gate: data (CPU), training (GPU)
     "rg-quality-data": dict(script="rg_quality_data.ipynb", gpu=False, internet=False, datasets=[CODE_DS, EYEPACS_HIRES],
                             kernels=[f"{USER}/rg-recon"]),
     "rg-quality-train": dict(script="rg_quality_train.ipynb", gpu=True, internet=True, datasets=[CODE_DS],
                              kernels=[f"{USER}/rg-quality-data"]),
-    # end-to-end check of the quality gate
     "rg-quality-check": dict(script="rg_quality_check.ipynb", gpu=False, internet=False,
                              datasets=[CODE_DS, EYEPACS_HIRES, FINAL_MODEL], kernels=[f"{USER}/rg-quality-train"]),
-    # Grad-CAM checks + IDRiD lesion validation
     "rg-gradcam": dict(script="rg_gradcam.ipynb", gpu=False, internet=False,
                        datasets=[CODE_DS, EYEPACS_HIRES, IDRID, FINAL_MODEL]),
-    # end-to-end check of the inference code
     "rg-infer-check": dict(script="rg_infer_check.ipynb", gpu=False, internet=False, competitions=[APTOS],
                            datasets=[CODE_DS, EYEPACS_HIRES, FINAL_MODEL], kernels=[f"{USER}/rg-data-v2-384"]),
-    # CPU latency of the deployed path at 224 vs 384 (no GPU, no internet)
     "rg-latency": dict(script="rg_latency.py", gpu=False, internet=False, competitions=[APTOS], datasets=[CODE_DS],
                        kernels=[f"{USER}/rg-data-v2", f"{USER}/rg-train-b-s42", f"{USER}/rg-train-384-b-pilot"]),
-    # re-score saved models (TTA)
     "rg-predict": dict(script="rg_predict.ipynb", gpu=True, internet=False, datasets=[CODE_DS],
                        kernels=[f"{USER}/rg-data-v2"] + [f"{USER}/rg-train-b-s{s}" for s in (42, 7, 1234)]),
 }
@@ -112,7 +95,6 @@ def _tree_hash(folder: str) -> str:
 def stage_code() -> str:
     out = os.path.join(BUILD, "code")
     shutil.rmtree(out, ignore_errors=True)
-    # archive named "src" (jobs look for src.zip), one folder per part
     for part in CODE_PARTS:
         shutil.copytree(os.path.join(ROOT, part), os.path.join(out, "src", part),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
@@ -145,7 +127,7 @@ def build(name: str, suffix: str | None = None, config: dict | None = None) -> s
         assert marker in src, f"{spec['script']} has no CONFIG marker"
         line = f"CONFIG = {config!r}  # injected by make_kernel.py (Python literal)"
         if is_notebook:
-            line = json.dumps(line)[1:-1]          # inside a notebook the code is a JSON string
+            line = json.dumps(line)[1:-1]
         src = src.replace(marker, line)
     with open(os.path.join(out, spec["script"]), "w", encoding="utf-8", newline="\n") as f:
         f.write(src)
@@ -211,7 +193,7 @@ def main(argv=None):
         subprocess.call(["kaggle", "kernels", "output", f"{USER}/{slug}", "-p", dest, "-o", "--page-size", "200",
                          "--file-pattern", SMALL_OUTPUTS])
         print("pulled small outputs ->", dest)
-        if a.gallery:   # images derived from competition data -> gitignored private folder only
+        if a.gallery:
             gdest = os.path.join(PRIVATE_FIGS, slug)
             os.makedirs(gdest, exist_ok=True)
             subprocess.call(["kaggle", "kernels", "output", f"{USER}/{slug}", "-p", gdest, "-o", "--page-size", "200",

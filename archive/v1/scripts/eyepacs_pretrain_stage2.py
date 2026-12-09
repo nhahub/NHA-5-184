@@ -1,13 +1,3 @@
-# =====================================================================
-# RetinoGrade AI - Pretraining لـ Stage 2 على EyePACS (الصور المصابة فقط: Grade 1-4)
-# TensorFlow / Keras + EfficientNetB0
-# بعده: بتعملوا Fine-tuning على APTOS بـ stage2_severity_cascade.py (PRETRAINED_STAGE2)
-# شغّلوه في Notebook فيه GPU + Internet، وضيفوا Input: داتا eyepacs_224 المجهزة + داتا APTOS المعالجة
-# كل "Cell" تحت تتنسخ في خلية منفصلة
-# =====================================================================
-
-
-# ============================== Cell 1 ===============================
 import os, shutil, random
 import numpy as np
 import pandas as pd
@@ -32,22 +22,20 @@ SEED = 42
 random.seed(SEED); np.random.seed(SEED); tf.keras.utils.set_random_seed(SEED)
 
 SEARCH_ROOTS = ["/kaggle/working", "/kaggle/input"]
-APTOS_DIR = "/kaggle/input/datasets/omarashour206/aptos2019-preprocessed-dataset"   # داتا APTOS المعالجة (للتقييم Zero-shot)
+APTOS_DIR = "/kaggle/input/datasets/omarashour206/aptos2019-preprocessed-dataset"
 OUT_MODEL = "/kaggle/working/eyepacs_stage2_pretrained.keras"
 BATCH_SIZE = 32
-WEIGHTS = "imagenet"       # لازم Internet On
-QUICK_TEST = False         # True = اختبار دخان سريع
-CLASS_WEIGHT_POWER = 0.5   # 1.0 = balanced كامل | 0.5 = أخف | 0.0 = من غير أوزان
-EPOCHS_A = 1 if QUICK_TEST else 4      # المرحلة أ: الـ EfficientNet متجمّد
-EPOCHS_B = 1 if QUICK_TEST else 20     # المرحلة ب: Fine-tuning لكل الطبقات (ماعدا BatchNorm)
+WEIGHTS = "imagenet"
+QUICK_TEST = False
+CLASS_WEIGHT_POWER = 0.5
+EPOCHS_A = 1 if QUICK_TEST else 4
+EPOCHS_B = 1 if QUICK_TEST else 20
 LR_A, LR_B = 1e-3, 5e-5
 CLASS_NAMES = ["Mild", "Moderate", "Severe", "Proliferative"]
 
 print("TF:", tf.__version__, "| GPU:", tf.config.list_physical_devices("GPU"))
 
 
-# ============================== Cell 2 ===============================
-# تحميل داتا EyePACS المجهزة (من eyepacs_prepare.py)
 def find_dir_with(filename, roots=SEARCH_ROOTS):
     for root in roots:
         for dirpath, _, files in os.walk(root):
@@ -59,13 +47,13 @@ EYEPACS_DIR = find_dir_with("meta.csv")
 assert EYEPACS_DIR, "meta.csv not found: add the eyepacs_224 data as an Input (Add Input)"
 print("EyePACS dir:", EYEPACS_DIR)
 
-X = np.load(os.path.join(EYEPACS_DIR, "X.npy"), mmap_mode="r")     # uint8 (0-255)
+X = np.load(os.path.join(EYEPACS_DIR, "X.npy"), mmap_mode="r")
 meta = pd.read_csv(os.path.join(EYEPACS_DIR, "meta.csv"))
 grade = meta["grade"].values.astype(np.int32)
 split = meta["split"].values
 ok = meta["ok"].values.astype(bool)
 
-sel = (grade > 0) & ok                       # Stage 2 = الصور المصابة بس
+sel = (grade > 0) & ok
 tr_idx = np.where(sel & (split == 0))[0]
 va_idx = np.where(sel & (split == 1))[0]
 te_idx = np.where(sel & (split == 2))[0]
@@ -86,8 +74,6 @@ class_weights = {i: float(w[i]) for i in range(4)}
 print("Class weights:", class_weights)
 
 
-# ============================== Cell 3 ===============================
-# Pipeline التحميل + Augmentation وقت التدريب (flip / rotate90 / تغيير خفيف في السطوع والتباين)
 _aug_rng = np.random.RandomState(SEED)
 
 def augment_batch(imgs):
@@ -102,7 +88,6 @@ def augment_batch(imgs):
     return out
 
 def make_dataset(Xarr, indices, labels, training=False, augment=False, scale=1.0):
-    """scale=1.0 لو الداتا 0-255 (EyePACS uint8) | scale=255.0 لو الداتا 0-1 (APTOS float)"""
     ds = tf.data.Dataset.from_tensor_slices((indices.astype(np.int64), labels.astype(np.int32)))
     if training:
         ds = ds.shuffle(len(indices), seed=SEED, reshuffle_each_iteration=True)
@@ -123,7 +108,6 @@ val_ds = make_dataset(X, va_idx, y_va)
 test_ds = make_dataset(X, te_idx, y_te)
 
 
-# ============================== Cell 4 ===============================
 class QWKCallback(Callback):
     def __init__(self, val_ds, y_true):
         super().__init__()
@@ -153,8 +137,6 @@ model.compile(optimizer=tf.keras.optimizers.Adam(LR_A),
               loss="sparse_categorical_crossentropy", metrics=["accuracy"])
 
 
-# ============================== Cell 5 ===============================
-# المرحلة أ: تدريب الطبقة الأخيرة بس
 PATH_A = OUT_MODEL.replace(".keras", "_phaseA.keras")
 qwk_a = QWKCallback(val_ds, y_va)
 model.fit(
@@ -167,8 +149,6 @@ model.fit(
 print("Best QWK in phase A:", max(qwk_a.scores))
 
 
-# ============================== Cell 6 ===============================
-# المرحلة ب: Fine-tuning لكل الطبقات (الـ BatchNorm متجمّد)
 base.trainable = True
 for layer in base.layers:
     if isinstance(layer, BatchNormalization):
@@ -194,8 +174,6 @@ print("Model size:", round(os.path.getsize(OUT_MODEL) / 1024**2, 1), "MB")
 print("⚠️ Download", OUT_MODEL, "from Output and upload it as a Dataset (suggested name: eyepacs-stage2-pretrained)")
 
 
-# ============================== Cell 7 ===============================
-# التقييم: (1) على EyePACS test (مرضى ماشافهمش الموديل) (2) Zero-shot على APTOS من غير أي تدريب عليها
 pre = tf.keras.models.load_model(OUT_MODEL)
 
 def evaluate(name, ds, y_true):
@@ -218,7 +196,7 @@ evaluate("EyePACS test (Stage 2)", test_ds, y_te)
 
 aptos_x, aptos_y = os.path.join(APTOS_DIR, "X_val.npy"), os.path.join(APTOS_DIR, "y_val.npy")
 if os.path.exists(aptos_x) and os.path.exists(aptos_y):
-    Xa = np.load(aptos_x, mmap_mode="r")                 # 0-1 float
+    Xa = np.load(aptos_x, mmap_mode="r")
     ya = np.load(aptos_y).astype(np.int32)
     ia = np.where(ya > 0)[0]
     aptos_ds = make_dataset(Xa, ia, ya[ia] - 1, scale=255.0)

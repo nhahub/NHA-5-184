@@ -1,12 +1,3 @@
-"""
-Collect the numbers the two notebooks show into small JSON files in this folder (numbers only, no images).
-
-    python Notebooks/results/export_results.py          (from the project folder)
-
-Reads the private Kaggle run outputs in kaggle/runs/ (on the laptop that ran the jobs) and writes:
-    training_summary.json   the 5 cross-validation runs (seed 42) + the final model's run
-    test_report.json        the one-time test report (a copy of rg-final-test-cpu/final_test_report.json)
-"""
 import glob
 import json
 import os
@@ -33,13 +24,13 @@ def fold_run(fold):
     m = run["metrics"]
     return {
         "fold": fold,
-        "epochs": run["history"]["model"]["epochs"],            # phase, epoch, val_score, loss
+        "epochs": run["history"]["model"]["epochs"],
         "best_val_score": run["history"]["model"]["best_val_score"],
         "n_val": m["n"],
         "metrics": {k: m[k] for k in ("qwk", "accuracy", "within1", "referable_sens", "referable_spec",
                                       "sight_threat_sens", "sight_threat_spec", "referable_auc", "any_dr_auc")},
-        "y_true": oof["y_true"].astype(int).tolist(),            # true grade of each left-out image
-        "pred": oof["pred"].astype(int).tolist(),                # predicted grade
+        "y_true": oof["y_true"].astype(int).tolist(),
+        "pred": oof["pred"].astype(int).tolist(),
         "extra_data": run["extra_data"],
     }
 

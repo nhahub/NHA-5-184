@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -12,46 +11,44 @@ import time
 import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "DR_Classification"))   # data loading, metrics
+sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "DR_Classification"))
 
-from data import aptos_v2 as D                      # noqa: E402
-from evaluation import metrics as M                 # noqa: E402
+from data import aptos_v2 as D
+from evaluation import metrics as M
 
 DEFAULTS = dict(
-    candidate="B",            # "A" | "B" | "C"
-    folds=[0],                # folds run sequentially in this kernel
+    candidate="B",
+    folds=[0],
     seed=42,
-    img_size=224,             # must equal the stored array size (384 needs an rg-data-v2 rebuild)
-    quick_test=False,         # True: 64 train / 48 val images, 1+1 epochs (smoke test)
+    img_size=224,
+    quick_test=False,
     batch_size=32,
-    epochs_head=3, lr_head=1e-3,                       # phase 1: backbone frozen
-    epochs_ft=15, lr_ft=1e-4, finetune_layers=-1,      # phase 2: -1 = whole backbone (BatchNorm stays frozen)
+    epochs_head=3, lr_head=1e-3,
+    epochs_ft=15, lr_ft=1e-4, finetune_layers=-1,
     patience=5,
     dropout=0.3,
-    class_weight_power=0.5,   # sample weight = (balanced weight) ** power, from ORIGINAL images only
-    augment=True,             # on-the-fly only (no stored augmented copies)
+    class_weight_power=0.5,
+    augment=True,
     mixed_precision=True,
-    tta=False,                # 4-view flip TTA at prediction time (candidate G)
-    cascade_threshold=0.3,    # candidate A decision threshold (re-tuned on OOF by report.py)
-    predict_test=False,       # Phase 3 only
-    train_fraction=1.0,  # <1: learning-curve subset
-    extra_data=None,  # "eyepacs": mixed training
-    extra_n=8000,             # EyePACS images per fold (class-stratified sample of the rtrain pool)
-    extra_val_weight=0.5,  # share of EyePACS QWK in the epoch score
-    extra_val_max=800,  # EyePACS check images per epoch
-    eval_eyepacs_dev=False,  # score EyePACS dev after training
-    ft_stop_epoch=None,       # full-pool model: stop fine-tuning after this many epochs, keeping the
-                              # learning-rate schedule of epochs_ft (= where the CV runs peaked)
+    tta=False,
+    cascade_threshold=0.3,
+    predict_test=False,
+    train_fraction=1.0,
+    extra_data=None,
+    extra_n=8000,
+    extra_val_weight=0.5,
+    extra_val_max=800,
+    eval_eyepacs_dev=False,
+    ft_stop_epoch=None,
     save_model=True,
     weights="imagenet",
-    data_dir=None,            # None = search /kaggle/input for aptos_v2_u8.npy
+    data_dir=None,
     out_dir="/kaggle/working/runs",
 )
 
 
-# pure helpers (testable locally)
 def run_id(cfg: dict, fold: int) -> str:
-    part = "full" if fold < 0 else f"f{fold}"           # fold -1 = train on the whole training pool
+    part = "full" if fold < 0 else f"f{fold}"
     rid = f"{cfg['candidate']}_{part}_s{cfg['seed']}_{cfg['img_size']}"
     if cfg.get("train_fraction", 1.0) < 1.0:
         rid += f"_p{round(cfg['train_fraction'] * 100)}"
@@ -105,7 +102,6 @@ def summarize_predictions(candidate: str, y_true, out: dict, cascade_threshold: 
     return res
 
 
-# TF parts 
 def set_seeds(seed: int) -> None:
     import tensorflow as tf
     os.environ["PYTHONHASHSEED"] = str(seed)
@@ -121,7 +117,7 @@ def build_model(kind: str, img_size: int, dropout: float, weights="imagenet"):
     base = tf.keras.applications.EfficientNetB0(weights=weights, include_top=False,
                                                 input_shape=(img_size, img_size, 3))
     base.trainable = False
-    inputs = layers.Input(shape=(img_size, img_size, 3))      # 0-255 input (EfficientNet rescales inside)
+    inputs = layers.Input(shape=(img_size, img_size, 3))
     x = base(inputs, training=False)
     x = layers.GlobalAveragePooling2D()(x)
     x = layers.Dropout(dropout)(x)
@@ -187,7 +183,6 @@ def _score_fn_single(kind: str, X, val_idx, y_val, tta: bool):
 
 
 def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: int, extra_val=None):
-    #Two-phase training (head, then fine-tune); keeps the best weights by the fold-val metric
     import tensorflow as tf
 
     class BestKeeper(tf.keras.callbacks.Callback):
@@ -197,7 +192,7 @@ def train_one(kind: str, X, tr_idx, y_tr, va_idx, y_va, cfg: dict, n_classes_w: 
             self.best, self.best_weights, self.wait, self.log = -math.inf, None, 0, []
 
         def on_epoch_end(self, epoch, logs=None):
-            if self.score is None:                      # final model on all data: fixed epochs, no selection
+            if self.score is None:
                 self.log.append({"phase": self.phase, "epoch": epoch,
                                  "loss": float((logs or {}).get("loss", float("nan")))})
                 return
@@ -256,7 +251,7 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
     if cfg["quick_test"]:
         tr_idx, va_idx = quick_subset(tr_idx, 64, cfg["seed"]), quick_subset(va_idx, 48, cfg["seed"])
     grade = meta.grade.to_numpy().astype(np.int64)
-    if cfg["train_fraction"] < 1.0:    # validation fold stays complete -> scores comparable across fractions
+    if cfg["train_fraction"] < 1.0:
         tr_idx = fraction_subset(tr_idx, grade[tr_idx], cfg["train_fraction"], 1000 + fold)
     y_tr, y_va = grade[tr_idx], grade[va_idx]
     print(f"\n=== {rid}: train {len(tr_idx)} {np.bincount(y_tr, minlength=5)} | "
@@ -272,7 +267,7 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
         ge = me.grade.to_numpy().astype(np.int64)
         sel = fraction_subset(pool, ge[pool], min(1.0, cfg["extra_n"] / len(pool)), 2000 + 10 * cfg["seed"] + fold)
         rv = fraction_subset(rval, ge[rval], min(1.0, cfg["extra_val_max"] / len(rval)), 3000 + fold)
-        Xtr = D.StackedArrays(X, Xe)                          # APTOS indices unchanged, EyePACS after
+        Xtr = D.StackedArrays(X, Xe)
         tr_fit = np.concatenate([tr_idx, len(X) + sel])
         y_fit = np.concatenate([y_tr, ge[sel]])
         extra_val = (Xe, rv, ge[rv])
@@ -345,7 +340,6 @@ def run_fold(cfg: dict, X, meta, fold: int) -> dict:
         "env": {"tf": tf.__version__, "python": platform.python_version(), "gpus": [g.name for g in gpus]},
         "duration_s": round(time.time() - t0, 1),
     }
-    # full-pool model: own file name (no fold scores)
     with open(os.path.join(out_dir, "run.json" if fold >= 0 else "full_run.json"), "w") as f:
         json.dump(record, f, indent=2, default=float)
     if report:

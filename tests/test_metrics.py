@@ -1,11 +1,10 @@
-#Fast local tests (synthetic data, no TensorFlow, no images). Run: pytest tests/ -q
 import os
 import sys
 
 import numpy as np
 import pytest
 from sklearn.metrics import cohen_kappa_score, confusion_matrix, roc_auc_score
-from evaluation import metrics as M  # noqa: E402
+from evaluation import metrics as M
 
 
 @pytest.fixture
@@ -42,9 +41,9 @@ def test_confusion_matches_sklearn(rand_preds):
 def test_referable_metrics_hand_example():
     y = np.array([0, 1, 2, 3, 4, 2])
     p = np.array([0, 2, 2, 1, 4, 3])
-    sens, spec = M.referable_metrics(y, p, 2)       # true ref: idx 2,3,4,5 -> caught 2,4,5
+    sens, spec = M.referable_metrics(y, p, 2)
     assert sens == pytest.approx(3 / 4)
-    assert spec == pytest.approx(1 / 2)             # true non-ref: idx 0,1 -> idx1 flagged
+    assert spec == pytest.approx(1 / 2)
 
 
 def test_cascade_predict_matches_v1_rule():
@@ -66,7 +65,7 @@ def test_thresholds_roundtrip_and_fit():
     np.testing.assert_array_equal(M.apply_thresholds(s), [0, 1, 1, 2, 3, 4])
     rng = np.random.default_rng(2)
     y = rng.integers(0, 5, 400)
-    score = y * 0.8 + rng.normal(0, 0.3, 400)       # biased scale -> default cuts are suboptimal
+    score = y * 0.8 + rng.normal(0, 0.3, 400)
     cuts = M.fit_thresholds(y, score)
     assert np.all(np.diff(cuts) > 0)
     assert M.qwk(y, M.apply_thresholds(score, cuts)) >= M.qwk(y, M.apply_thresholds(score))
@@ -91,7 +90,6 @@ def test_bootstrap_ci_contains_point_and_is_reproducible(rand_preds):
 
 
 def test_bootstrap_coverage_sanity():
-    """~95% of CIs from independent samples should contain the population QWK."""
     rng = np.random.default_rng(11)
     N = 200_000
     y_pop = rng.integers(0, 5, N)

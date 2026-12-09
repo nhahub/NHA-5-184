@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import numpy as np
@@ -7,14 +6,11 @@ N_CLASSES = 5
 CLASS_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative DR"]
 
 
-# --- basics ---
 def _as_int(a) -> np.ndarray:
-    """Any list or array of grades -> a flat array of whole numbers."""
     return np.asarray(a).astype(np.int64).ravel()
 
 
 def confusion(y_true, y_pred, n_classes: int = N_CLASSES) -> np.ndarray:
-    """Rows = true, cols = predicted."""
     t, p = _as_int(y_true), _as_int(y_pred)
     cm = np.zeros((n_classes, n_classes), dtype=np.int64)
     np.add.at(cm, (t, p), 1)
@@ -22,15 +18,13 @@ def confusion(y_true, y_pred, n_classes: int = N_CLASSES) -> np.ndarray:
 
 
 def qwk(y_true, y_pred, n_classes: int = N_CLASSES) -> float:
-    """Quadratic weighted kappa: 1 = perfect, 0 = chance; a mistake of d grades costs d squared.
-    QWK = 1 - sum(cost * observed) / sum(cost * expected by chance)  (same as sklearn)."""
-    cm = confusion(y_true, y_pred, n_classes).astype(np.float64)    # observed counts (true x predicted)
+    cm = confusion(y_true, y_pred, n_classes).astype(np.float64)
     n = cm.sum()
     if n == 0:
         return float("nan")
     i = np.arange(n_classes)
-    w = (i[:, None] - i[None, :]) ** 2                               # cost of each cell: (true - predicted)^2
-    expected = np.outer(cm.sum(1), cm.sum(0)) / n                    # counts if predictions were random
+    w = (i[:, None] - i[None, :]) ** 2
+    expected = np.outer(cm.sum(1), cm.sum(0)) / n
     denom = (w * expected).sum()
     if denom == 0:
         return 1.0 if (w * cm).sum() == 0 else 0.0
@@ -38,17 +32,14 @@ def qwk(y_true, y_pred, n_classes: int = N_CLASSES) -> float:
 
 
 def accuracy(y_true, y_pred) -> float:
-    """Share of images whose predicted grade is exactly right."""
     return float(np.mean(_as_int(y_true) == _as_int(y_pred)))
 
 
 def within1(y_true, y_pred) -> float:
-    """Share of images whose predicted grade is at most one grade away."""
     return float(np.mean(np.abs(_as_int(y_true) - _as_int(y_pred)) <= 1))
 
 
 def per_class_pr(y_true, y_pred, n_classes: int = N_CLASSES) -> dict:
-    """Recall and precision of every grade, and how many images each grade has."""
     cm = confusion(y_true, y_pred, n_classes)
     recall = cm.diagonal() / np.maximum(cm.sum(1), 1)
     precision = cm.diagonal() / np.maximum(cm.sum(0), 1)
@@ -57,8 +48,6 @@ def per_class_pr(y_true, y_pred, n_classes: int = N_CLASSES) -> dict:
 
 
 def referable_metrics(y_true, y_pred, thr: int = 2):
-    """Sensitivity / specificity of 'grade >= thr' (thr=2 referable, thr=3 sight-threatening).
-    Port of referable_metrics() from the v1 script archive/v1/scripts/stage2_severity_cascade.py (Cell 9)."""
     t, p = _as_int(y_true) >= thr, _as_int(y_pred) >= thr
     sens = (t & p).sum() / max(t.sum(), 1)
     spec = (~t & ~p).sum() / max((~t).sum(), 1)
@@ -66,7 +55,6 @@ def referable_metrics(y_true, y_pred, thr: int = 2):
 
 
 def binary_auc(y_bin, score) -> float:
-    """Area under the ROC curve for a yes/no question (NaN if only one answer occurs)."""
     y_bin = np.asarray(y_bin).astype(int).ravel()
     if y_bin.min() == y_bin.max():
         return float("nan")
@@ -74,11 +62,7 @@ def binary_auc(y_bin, score) -> float:
     return float(roc_auc_score(y_bin, np.asarray(score, dtype=np.float64).ravel()))
 
 
-# --- cascade / ordinal helpers ---
-# Only for v1 and the experiments (models A and C);
-# the final model uses argmax and the two flag thresholds.
 def cascade_predict(p1, p2, threshold: float = 0.3, prior=None, alpha: float = 0.0) -> np.ndarray:
-    """v1 decision rule: grade 0 if p1 < threshold else argmax(p2 * prior**alpha) + 1."""
     p1 = np.asarray(p1, dtype=np.float64).ravel()
     p2 = np.asarray(p2, dtype=np.float64)
     if prior is not None and alpha:
@@ -87,13 +71,11 @@ def cascade_predict(p1, p2, threshold: float = 0.3, prior=None, alpha: float = 0
 
 
 def cascade_probs5(p1, p2) -> np.ndarray:
-    """Joint 5-class distribution from a cascade: [1-p1, p1*p2_1..4]."""
     p1 = np.asarray(p1, dtype=np.float64).reshape(-1, 1)
     return np.hstack([1.0 - p1, p1 * np.asarray(p2, dtype=np.float64)])
 
 
 def expected_grade(probs5) -> np.ndarray:
-    """Average grade under the 5 probabilities (0 x P0 + 1 x P1 + ... + 4 x P4)."""
     probs5 = np.asarray(probs5, dtype=np.float64)
     return probs5 @ np.arange(probs5.shape[1], dtype=np.float64)
 
@@ -102,14 +84,11 @@ DEFAULT_CUTS = (0.5, 1.5, 2.5, 3.5)
 
 
 def apply_thresholds(score, cuts=DEFAULT_CUTS) -> np.ndarray:
-    """Continuous ordinal score -> grade 0..4."""
     return np.searchsorted(np.sort(np.asarray(cuts, dtype=np.float64)),
                            np.asarray(score, dtype=np.float64).ravel(), side="right").astype(np.int64)
 
 
 def fit_thresholds(y_true, score, init=DEFAULT_CUTS, n_rounds: int = 4, grid: int = 61) -> np.ndarray:
-    """Coordinate-ascent search of 4 cut points maximizing QWK.
-    Fit on OOF predictions only - never on the test split."""
     y, s = _as_int(y_true), np.asarray(score, dtype=np.float64).ravel()
     cuts = np.array(init, dtype=np.float64)
     best = qwk(y, apply_thresholds(s, cuts))
@@ -129,11 +108,7 @@ def fit_thresholds(y_true, score, init=DEFAULT_CUTS, n_rounds: int = 4, grid: in
     return cuts
 
 
-# --- full report + CIs ---
 def point_metrics(y_true, y_pred, score_dr=None, score_ref=None) -> dict:
-    """All headline numbers for one prediction set.
-    score_dr  : continuous score for 'any DR'    (p1, or 1 - P(grade 0))        -> any_dr_auc
-    score_ref : continuous score for 'referable' (P(grade>=2), expected grade)  -> referable_auc"""
     y, p = _as_int(y_true), _as_int(y_pred)
     ref_s, ref_sp = referable_metrics(y, p, 2)
     st_s, st_sp = referable_metrics(y, p, 3)
@@ -160,7 +135,6 @@ BOOT_KEYS = ("qwk", "accuracy", "referable_sens", "referable_spec",
 
 def bootstrap_ci(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 1000,
                  seed: int = 0, level: float = 0.95, keys=BOOT_KEYS) -> dict:
-    """Percentile bootstrap CIs (images resampled with replacement)."""
     y, p = _as_int(y_true), _as_int(y_pred)
     sd = None if score_dr is None else np.asarray(score_dr, dtype=np.float64).ravel()
     sr = None if score_ref is None else np.asarray(score_ref, dtype=np.float64).ravel()
@@ -187,7 +161,6 @@ def bootstrap_ci(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 10
 
 def full_report(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 1000,
                 seed: int = 0) -> dict:
-    """All main numbers for one set of predictions, with the confusion matrix and 95% confidence intervals."""
     rep = point_metrics(y_true, y_pred, score_dr, score_ref)
     rep["per_class"] = per_class_pr(y_true, y_pred)
     rep["confusion"] = confusion(y_true, y_pred).tolist()
@@ -197,7 +170,6 @@ def full_report(y_true, y_pred, score_dr=None, score_ref=None, n_boot: int = 100
 
 
 def mean_std(reports, keys=None) -> dict:
-    """Aggregate scalar metrics over seeds/folds -> {key: [mean, std(ddof=1), n]}."""
     reports = list(reports)
     if not reports:
         return {}
