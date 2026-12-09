@@ -16,7 +16,7 @@ v1 = Stage 1 (DR yes/no) followed by Stage 2 (grade 1–4). On the 733 held-out 
 
 The inference code, `DR_Classification/retinograde_inference.py`, is **not** archived. It runs model v2 only (v1 loading was removed on 2026-12-01; v1's stored predictions are in `kaggle/runs/rg-v1-repro`).
 
-## `experiments/` — the full experiment harness (archived 2026-12-01)
+## The experiment harness (now in [`experiments/`](../experiments/) at the top of the repo)
 | Path | What it is |
 |---|---|
 | `experiments/train_harness.py` | The training script used for every experiment in `docs/experiments.md`: candidates A (two-model cascade), B (one 5-class model) and C (ordinal), learning curves, TTA. `DR_Classification/training/train.py` now keeps only the final recipe (B, mixed training); on the same data the two train bit-identically for that recipe. |
