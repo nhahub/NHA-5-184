@@ -243,5 +243,3 @@ Live status: [`docs/PROGRESS.md`](docs/PROGRESS.md)
 | Yahia Salah Eldeen Fahmy | Member |
 
 Task board (Notion): [Diabetic Retinopathy Project — Task Board](https://app.notion.com/p/Diabetic-Retinopathy-Project-Task-Board-3e1a4e61702980ef972cd3df4d63dd66)
-
-*Parts of the code, experiments and documentation were produced with the help of an AI coding assistant and reviewed by the team.*
