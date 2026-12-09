@@ -63,7 +63,7 @@ The final model, **B384-mix-v2**, was frozen on 21 Nov 2026 (commit `86f7381`) a
 - **Quality gate:** **94.2%** accuracy on 1,199 photos of patients it never saw. It stops 89% of the photos rated Reject and wrongly refuses 1.2% of the gradable ones.
 - **Grad-CAM check on IDRiD lesion masks:** the hottest point of the heatmap lands on a real lesion in **32.1%** of photos. Chance would give 4.8%.
 
-**Full technical report:** [PDF](docs/report/RetinoGrade_AI_Technical_Report.pdf) · [Word](docs/report/RetinoGrade_AI_Technical_Report.docx)
+**Full technical report (PDF):** [docs/report/RetinoGrade_AI_Technical_Report.pdf](docs/report/RetinoGrade_AI_Technical_Report.pdf)
 
 Full tables: [`docs/test_results.md`](docs/test_results.md) · model report: [`docs/v2_model_report.md`](docs/v2_model_report.md) · every experiment: [`docs/experiments.md`](docs/experiments.md)
 
@@ -181,7 +181,7 @@ Notebooks/             training and test notebooks with charts, the team's explo
 experiments/           the analyses behind docs/experiments.md
 kaggle/                the Kaggle GPU/CPU jobs (data build, training, final test)
 tests/                 automatic tests (pytest)
-docs/                  model report, experiment log, frozen settings, test results, component pages
+docs/                  technical report (PDF), model report, experiment log, frozen settings, test results, component pages
 data/                  where the datasets come from (no images in the repo)
 archive/               version 1 and older plans (not used by the current model)
 ```

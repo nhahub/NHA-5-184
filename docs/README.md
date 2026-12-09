@@ -1,15 +1,18 @@
 # Docs
-Put these here (they are not included in this bundle — copy them from the team's files):
-- `DEPI_R5_Project_Documentation_Guidelines.pdf`  (the "Project Documentation Guidelines" 7-step document)
-- `DEPI_ML_Projects_Booklet.pdf`                   (the track booklet: "Microsoft Machine Learning Projects")
-Included:
-- `DR_Project_Proposal.pdf` — the approved proposal (5 milestones).
-- Early planning guides (partly outdated) and the one-time GitHub sync plan are in [`archive/docs/`](../archive/docs).
-Model v2 (Phases 1–3):
-- `v2_model_report.md` — **start here**: what was done, what changed, final performance, limitations.
-- `experiments.md` — every run and decision, with data versions and the generated results tables.
-- `frozen_config.json` — the final model's frozen settings (written before the one-shot test).
-- `test_results.md` — the one-shot test (APTOS 733, IDRiD 516, EyePACS 3,428) with confidence intervals.
-- `figures_private/` — **gitignored**: galleries derived from competition images (label review only).
 
-Still to create: `model_card.md`, report/diagram sources.
+**In short:** everything written about the project. Start with the technical report; the other files hold the full detail behind it.
+
+| File | What it is |
+|---|---|
+| [`report/RetinoGrade_AI_Technical_Report.pdf`](report/RetinoGrade_AI_Technical_Report.pdf) | **Start here.** The full technical report (data, model, experiments, results, quality gate, Grad-CAM, system, testing, limitations). Its charts are in [`report/figures/`](report/figures/). |
+| [`v2_model_report.md`](v2_model_report.md) | What was done for model v2, what changed from v1, final performance and limitations |
+| [`test_results.md`](test_results.md) | The one-shot test (APTOS 733, EyePACS 3,428, IDRiD 516) with confidence intervals |
+| [`experiments.md`](experiments.md) | Every run and decision, with data versions and the results tables |
+| [`frozen_config.json`](frozen_config.json) | The final model's settings and thresholds, committed before the test |
+| [`PROGRESS.md`](PROGRESS.md) | Status of each part of the system |
+| [`components/`](components/) | One page per part: [inference](components/inference.md), [quality gate](components/quality_gate.md), [Grad-CAM](components/gradcam.md), [calibration and review](components/calibration_review.md), [API](components/api.md), [web page](components/app.md) |
+| [`figures/calibration/`](figures/calibration/) | Calibration charts and tables |
+| [`DR_Project_Proposal.pdf`](DR_Project_Proposal.pdf) | The approved project proposal (5 milestones) |
+
+Early planning guides and the one-time GitHub sync plan are in [`archive/docs/`](../archive/docs/).
+Galleries made from competition images are kept out of the repo (`figures_private/` is git-ignored).
