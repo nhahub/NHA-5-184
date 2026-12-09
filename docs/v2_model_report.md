@@ -116,6 +116,3 @@ About 20 GPU-hours on Kaggle (free weekly quota) plus 41 minutes on Colab. Local
 1. Switch `DR_Classification/retinograde_inference.py` to the v2 model at 384px, keeping the same output keys for the app and API.
 2. Run Grad-CAM on the final model and validate it against the IDRiD lesion masks.
 3. Image-quality gate (EyeQ), confidence calibration, Streamlit app, API, MLflow, Azure deployment, documentation.
-
----
-*AI assistance: the experiment design, the code in `DR_Classification/evaluation`, `experiments/`, `DR_Classification/training/train.py` and `kaggle/`, and this report were produced with the help of an AI coding assistant, under the team's direction and approval at each step. All results come from runs logged in `docs/experiments.md`.*
