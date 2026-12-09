@@ -206,17 +206,19 @@ archive/               version 1 and older plans (not used by the current model)
 
 ## Project status
 
-| Milestone | Status |
-|---|---|
-| M1 Data collection, preprocessing, exploration | ✅ Done |
-| M2 Grading model and quality gate, with evaluation | ✅ Done: v2 frozen and tested; quality gate trained and checked |
-| M3 Grad-CAM with IDRiD validation, EyePACS generalisation | ✅ Done |
-| M3 Deployment on Microsoft Azure | ⏳ Not started |
-| M4 Web app and API | ✅ Done (local) |
-| M4 MLflow tracking, monitoring | ⏳ Not started |
-| M5 Documentation and presentation | 🔄 In progress |
+We have finished everything we planned for the course except the cloud and MLOps parts, which we left for later.
 
-Live status: [`docs/PROGRESS.md`](docs/PROGRESS.md)
+| Milestone | Where we are |
+|---|---|
+| M1 Data collection, preprocessing, exploration | ✅ Done. Four datasets cleaned, audited and split, with one shared preprocessing step |
+| M2 Grading model and quality gate, with evaluation | ✅ Done. Model v2 was frozen and tested once; the quality gate is trained and checked |
+| M3 Grad-CAM with IDRiD validation, EyePACS generalisation | ✅ Done. Heatmaps were checked against expert lesion masks, and the model was tested on patients from other countries |
+| M3 Deployment on Microsoft Azure | ⏳ Not started. This is the first item in our future work |
+| M4 Web app and API | ✅ Done. It runs on a laptop, and the app gives the same answers we evaluated |
+| M4 MLflow tracking, monitoring | ⏳ Not started. Every run is logged in [`docs/experiments.md`](docs/experiments.md), ready to move to MLflow |
+| M5 Documentation and presentation | ✅ Done. The [technical report](docs/report/RetinoGrade_AI_Technical_Report.pdf) is written and the final presentation is ready |
+
+The status of each part is in [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 ---
 
