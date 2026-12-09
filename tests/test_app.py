@@ -151,7 +151,7 @@ def test_review_notice_is_shown_when_the_rule_fires(monkeypatch):
     monkeypatch.setattr(review, "assess", lambda *a, **k: {**real(*a, **k), "needs_review": True,
                                                             "reasons": ["The referral decision is borderline."]})
     at = run(png(fundus(h=1200, w=1600)))
-    assert any("Needs human review" in e.value and "borderline" in e.value for e in at.error)
+    assert any("Needs human review" in w.value and "borderline" in w.value for w in at.warning)
 
 
 def test_a_crash_in_the_api_is_explained(monkeypatch):
@@ -204,7 +204,8 @@ def test_report_html_contains_grade_flags_and_disclaimer():
     result = {"model_name": R.MODEL_NAME, "quality": None, "dr": dr, "gradcam": None,
               "review": {"needs_review": True, "reasons": ["<script>x</script> borderline"]}}
     page = ns["report_html"]("eye <1>.png", result, "2026-12-10 10:00")
-    assert "Grade 2 – Moderate" in page and "Referral suggested" in page and R.DISCLAIMER in page
+    assert "Grade 2 – Moderate" in page and "Referral to an eye specialist" in page and R.DISCLAIMER in page
+    assert "What to do next" in page
     assert "<script>x</script>" not in page and "eye &lt;1&gt;.png" in page      # names and reasons are escaped
     assert spec is not None
 
@@ -219,3 +220,53 @@ def test_several_photos_give_a_screening_list_and_one_detail_view():
     assert at.selectbox[0].options == ["a.png", "b.png"]
     at.selectbox[0].set_value("b.png").run()
     assert not at.exception and "b.png" in str(at.get("imgs")[0].proto)
+
+
+def _helpers():
+    """The page's helper functions, without running the page."""
+    src = open(APP, encoding="utf-8").read().split("# --- the page ---")[0]
+    ns = {"__file__": APP, "__name__": "rg_helpers"}
+    exec(compile(src, APP, "exec"), ns)
+    return ns
+
+
+@pytest.mark.parametrize("grade,referable,sight,level", [
+    (0, False, False, "routine"), (1, False, False, "watch"), (2, True, False, "refer"),
+    (3, True, True, "urgent"), (4, True, True, "urgent"),
+    (1, True, False, "refer"),          # a flag on above the grade: the advice follows the flag
+    (2, True, True, "urgent"),
+])
+def test_advice_follows_the_grade_and_never_goes_below_a_flag(grade, referable, sight, level):
+    a = _helpers()["advice"]({"predicted_class": grade, "referable": referable, "sight_threatening": sight})
+    assert a["level"] == level and a["steps"]
+    assert (a["mismatch"] is not None) == ((grade, referable, sight) in [(1, True, False), (2, True, True)])
+
+
+def test_urgent_result_shows_the_warning_signs(monkeypatch):
+    real = R.RetinoGrade.predict
+
+    def severe(self, source):
+        r = real(self, source)
+        return {**r, "grade": 3, "grade_name": R.CLASS_NAMES[3], "referable": True, "sight_threatening": True}
+    monkeypatch.setattr(R.RetinoGrade, "predict", severe)
+    at = run(png(fundus(h=900, w=1200, seed=5)))
+    assert not at.exception
+    assert any("Urgent referral" in e.value for e in at.error)
+    assert any("emergency eye care" in e.value for e in at.error)
+
+
+def test_page_has_no_emoji_icons():
+    import re
+    at = run(png(fundus(h=1200, w=1600)))
+    shown = text(at) + " ".join(t.label for t in at.tabs)
+    assert not re.search("[🌀-🫿☀-➿]", shown)
+
+
+def test_deployed_page_hides_developer_commands_when_the_api_is_down(monkeypatch):
+    def refused(*a, **k):
+        raise requests.exceptions.ConnectionError("refused")
+    monkeypatch.setattr(requests, "post", refused)
+    monkeypatch.setenv("RG_ALLOW_NETWORK", "1")
+    at = run(png(fundus(h=700, w=900, seed=14)))
+    assert not at.exception and any("starting up" in e.value for e in at.error)
+    assert "uvicorn" not in text(at)

@@ -33,10 +33,12 @@ sys.path.insert(0, os.path.join(ROOT, "Quality_Gate"))
 import quality as Q  # noqa: E402
 import retinograde_inference as R  # noqa: E402  (no TensorFlow: only file reading, names and thresholds)
 
-st.set_page_config(page_title="RetinoGrade AI", page_icon="👁", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="RetinoGrade AI", page_icon=os.path.join(ROOT, "Streamlit_App", "assets", "favicon.png"),
+                   layout="wide", initial_sidebar_state="auto")     # "auto": the sidebar starts closed on phones
 
 API_URL = os.environ.get("RG_API_URL", "http://127.0.0.1:8000").rstrip("/")
 START_API = "uvicorn Backend_API.API:app --host 127.0.0.1 --port 8000"
+DEPLOYED = bool(os.environ.get("RG_ALLOW_NETWORK"))      # running as a deployed service, not on a laptop
 MAX_MB = 25
 MAX_MEGAPIXELS = 60                                     # fundus cameras give about 1-20; a tiny file can hide a huge image
 SHOWN_SIDE = 1000                                       # the uploaded photo is shrunk to this for display only
@@ -60,6 +62,8 @@ CSS = f"""
 [data-testid="stMetricLabel"] p {{font-size: .82rem; white-space: normal;}}
 [data-testid="stMetricLabel"] div {{white-space: normal; overflow: visible;}}
 [data-testid="stMetricValue"] {{font-size: 1.9rem;}}
+[data-testid="stMetricLabel"] {{min-height: 2.6em; align-items: flex-start;}}
+[data-testid="stImage"] img {{max-height: 470px; object-fit: contain;}}
 .rg-hero {{background: linear-gradient(120deg, {TEAL_DARK} 0%, {TEAL} 100%); color: #fff; border-radius: 18px;
            padding: 22px 28px 20px; margin-bottom: 1.1rem;}}
 .rg-hero h1 {{color: #fff; margin: 0; padding: 0; font-size: 2rem; font-weight: 750; letter-spacing: -0.01em;}}
@@ -79,9 +83,6 @@ CSS = f"""
 .rg-scale div {{flex: 1; text-align: center; padding: 7px 2px; border-radius: 9px; font-size: .74rem; line-height: 1.2;
                background: #EEF3F3; color: {GREY};}}
 .rg-scale div.on {{background: var(--c); color: #fff; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.18);}}
-.rg-triage {{border-radius: 14px; padding: 12px 16px; margin: 10px 0 6px; background: var(--bg); border: 1px solid var(--c);}}
-.rg-triage b {{color: var(--c); font-size: 1.05rem;}}
-.rg-triage div {{color: {INK}; font-size: .9rem; margin-top: 2px;}}
 .rg-flag {{margin: 10px 0 16px;}}
 .rg-flag .top {{display: flex; justify-content: space-between; font-size: .9rem; color: {INK}; margin-bottom: 5px;}}
 .rg-flag .track {{position: relative; height: 12px; border-radius: 6px; background: #E8EEEE;}}
@@ -198,14 +199,56 @@ def probability_chart(probs_percent: dict, grade: int) -> alt.Chart:
     return (bars + labels).properties(height=220)
 
 
-def triage(dr: dict) -> tuple:
-    """What the two flags mean for screening, in words: (title, explanation, colour, background)."""
-    if dr["sight_threatening"]:
-        return ("Urgent referral suggested", "The model flags possible sight-threatening disease (grade 3 or higher).",
-                "#C62828", "#FDECEC")
-    if dr["referable"]:
-        return ("Referral suggested", "The model flags referable disease (grade 2 or higher).", "#E65100", "#FFF3E6")
-    return ("No referral flag", "Nothing here calls for a referral; routine re-screening as usual.", "#2E7D32", "#EAF6EC")
+PHOTO_TIPS = ("- Use the original photo from the fundus camera, not a screenshot or a phone picture of a screen.\n"
+              "- Centre the retina so the whole round image is visible, with the optic disc and the macula in view.\n"
+              "- Check the focus, and clean the camera lens.\n"
+              "- A dim room, or dilating the pupil when the clinic allows it, gives a brighter, clearer photo.\n"
+              "- Ask the person to keep their eye wide open, so eyelashes and the eyelid do not cast a shadow.")
+
+# what each grade means for screening, in plain words (level: routine < watch < refer < urgent)
+ADVICE = [
+    ("routine", "No referral needed", "The model did not find signs of diabetic retinopathy in this photo.",
+     ["Keep up regular eye screening, usually every 1 to 2 years for people with diabetes.",
+      "Good control of blood sugar, blood pressure and cholesterol is the best protection for the eyes."]),
+    ("watch", "Check again within a year", "The model sees early changes (mild disease). Sight is usually not "
+     "affected at this stage, but the eye should be watched.",
+     ["Screen this eye again sooner than usual, usually within a year.",
+      "Better control of blood sugar and blood pressure can slow the disease down."]),
+    ("refer", "Referral to an eye specialist", "The model sees moderate disease, which should be examined by an "
+     "eye specialist.",
+     ["Book an appointment with an eye specialist for a full examination, usually within a few months.",
+      "Keep blood sugar and blood pressure under control; this slows the damage."]),
+    ("urgent", "Urgent referral", "The model sees signs of severe disease, which can threaten sight.",
+     ["Arrange an appointment with an eye specialist urgently, within weeks, not months.",
+      "Do not wait for the next routine screening.",
+      "Treatment at this stage can prevent much of the vision loss."]),
+    ("urgent", "Urgent referral", "The model sees signs of proliferative disease: new, fragile vessels that can bleed "
+     "and cause sudden loss of vision.",
+     ["Arrange an appointment with an eye specialist as soon as possible.",
+      "Do not wait for the next routine screening.",
+      "Treatment at this stage can prevent much of the vision loss."]),
+]
+LEVELS = ["routine", "watch", "refer", "urgent"]
+
+
+def advice(dr: dict) -> dict:
+    """What the result means and what to do next. The referral flags have the last word: if a flag is on, the
+    advice is at least that serious, even when the predicted grade is lower."""
+    g = dr["predicted_class"]
+    level, headline, summary, steps = ADVICE[g]
+    flag_level = "urgent" if dr["sight_threatening"] else "refer" if dr["referable"] else None
+    mismatch = None
+    if flag_level and LEVELS.index(flag_level) > LEVELS.index(level):
+        k = 3 if flag_level == "urgent" else 2
+        _, headline, _, steps = ADVICE[k]
+        level = flag_level
+        which = "sight-threatening" if flag_level == "urgent" else "referable"
+        summary = (f"The model's best guess is grade {g} ({R.CLASS_NAMES[g].lower()}), but it cannot rule out grade {k} "
+                   f"or worse, so this eye should be seen by an eye specialist"
+                   + (" urgently." if flag_level == "urgent" else "."))
+        mismatch = (f"The predicted grade is {g}, but the {which} flag is on: the model gives grade {k} or higher a "
+                    f"probability above its safety threshold. To be safe, the advice follows the flag.")
+    return {"level": level, "headline": headline, "summary": summary, "steps": steps, "mismatch": mismatch}
 
 
 def grade_scale_html(g: int) -> str:
@@ -236,7 +279,9 @@ def report_html(name: str, result: dict, when: str) -> str:
                 f'<figcaption>Prepared image</figcaption></figure><figure><img src="{cam["image"]}">'
                 f'<figcaption>Grad-CAM heatmap</figcaption></figure></div>')
     t = dr["thresholds"]
-    title, text, colour, _ = triage(dr)
+    a = advice(dr)
+    colour = {"urgent": "#C62828", "refer": "#E65100", "watch": "#9A8A00", "routine": "#2E7D32"}[a["level"]]
+    steps = "".join(f"<li>{e(x)}</li>" for x in a["steps"])
     quality = f"{e(q['class'])}: {e(q['message'])}" if q else "Not checked (quality model not available)"
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>RetinoGrade report: {e(name)}</title>
 <style>body{{font-family:Segoe UI,Arial,sans-serif;color:{INK};max-width:820px;margin:32px auto;padding:0 20px}}
@@ -248,7 +293,8 @@ figcaption{{color:{GREY};font-size:.85rem;text-align:center}} .note{{background:
 </style></head><body><h1>RetinoGrade AI report</h1>
 <div class="sub">Photo: {e(name)} · Model: {e(result['model_name'])} · {e(when)}</div>
 <h2>Result</h2><div class="grade">Grade {dr['predicted_class']} – {e(dr['predicted_grade'])}</div>
-<p><b style="color:{colour}">{title}.</b> {text}</p>
+<p><b style="color:{colour}">{e(a['headline'])}.</b> {e(a['summary'])}</p>
+{f"<p>{e(a['mismatch'])}</p>" if a['mismatch'] else ""}<h2>What to do next</h2><ul>{steps}</ul>
 <table><tr><th>Item</th><th>Value</th></tr>
 <tr><td>Image quality</td><td>{quality}</td></tr>
 <tr><td>Calibrated confidence</td><td>{percent(dr['confidence_calibrated'] / 100)}</td></tr>
@@ -287,10 +333,11 @@ def check_file(name: str, data: bytes):
 # --- the page ---
 st.markdown(CSS, unsafe_allow_html=True)
 st.markdown(
-    f"""<div class="rg-hero"><h1>👁 RetinoGrade AI</h1>
-<p>Diabetic retinopathy grading with an image-quality check and a visual explanation</p>
+    f"""<div class="rg-hero"><h1>RetinoGrade AI</h1>
+<p>Upload a photo of the retina. We check that it is clear enough, grade diabetic retinopathy from 0 to 4,
+and show where the model looked.</p>
 <span class="rg-pill">Model {html.escape(R.MODEL_NAME)}</span><span class="rg-pill">5 grades (0-4)</span>
-<span class="rg-pill">Quality gate</span><span class="rg-pill">Grad-CAM heatmap</span>
+<span class="rg-pill">Image-quality check</span><span class="rg-pill">Visual explanation</span>
 <span class="rg-pill">Research prototype</span></div>""", unsafe_allow_html=True)
 
 # outside the project folder Streamlit would listen to the network
@@ -303,35 +350,34 @@ with st.sidebar:
     st.markdown(f"<h3 style='color:{TEAL_DARK};margin-bottom:0'>RetinoGrade AI</h3>", unsafe_allow_html=True)
     health = api_health()
     if health:
-        gate = "with quality gate" if health.get("quality_gate") else "quality gate missing"
-        st.markdown(f"<span class='rg-dot' style='background:#2E7D32'></span>API online · {gate}", unsafe_allow_html=True)
+        gate = "quality check on" if health.get("quality_gate") else "quality check missing"
+        st.markdown(f"<span class='rg-dot' style='background:#2E7D32'></span>Connected · {gate}", unsafe_allow_html=True)
     else:
-        st.markdown("<span class='rg-dot' style='background:#C62828'></span>API not reachable", unsafe_allow_html=True)
+        st.markdown("<span class='rg-dot' style='background:#C62828'></span>Cannot reach the analysis service",
+                    unsafe_allow_html=True)
     st.divider()
     st.markdown("**The five grades**")
     for k, n in enumerate(R.CLASS_NAMES):
         st.markdown(f"<div class='rg-side-row'><span class='rg-dot' style='background:{GRADE_COLORS[k]}'></span>"
                     f"<b>{k}</b> · {n}</div>", unsafe_allow_html=True)
-    st.caption("Referable = grade 2 or higher · Sight-threatening = grade 3 or higher")
+    st.caption("Referable means grade 2 or higher. Sight-threatening means grade 3 or higher.")
     st.divider()
-    st.warning("Research prototype for decision support. It must not be used to diagnose or treat patients. "
-               "Every result needs a qualified eye-care professional.")
+    st.warning("This is a research prototype that supports screening. It does not diagnose and must not be used to "
+               "treat patients. A qualified eye-care professional should confirm every result.")
 
 files = uploaded_files()
 if not files:
     st.info("Waiting for a photo. Upload a retinal (fundus) photo above to start.")
-    steps = [("Quality check", "A first model decides whether the photo is clear enough to grade. Unusable photos get "
-                               "no grade, only a request for a new one."),
-             ("Grade and flags", "The grading model gives a grade from 0 to 4 and flags referable and "
-                                 "sight-threatening disease."),
-             ("Explanation", "A Grad-CAM heatmap shows which parts of the retina drove the decision.")]
+    steps = [("Is the photo good enough?", "A first model checks the photo. If it is too dark or blurred to judge, "
+                                           "you get advice on taking a better one instead of a grade."),
+             ("Grade and referral", "The grading model gives a grade from 0 to 4 and tells you whether the eye "
+                                    "should be seen by a specialist, and how urgently."),
+             ("Why this result?", "A heatmap shows which parts of the retina mattered most for the decision.")]
     for col, (i, (title, text)) in zip(st.columns(3), enumerate(steps, 1)):
         col.markdown(f"<div class='rg-step'><span class='n'>{i}</span><b>{title}</b><span>{text}</span></div>",
                      unsafe_allow_html=True)
     with st.expander("Tips for a good photo"):
-        st.markdown("- Use the original photo from the fundus camera, not a screenshot or a phone picture of a screen.\n"
-                    "- The whole round retina should be visible and in focus.\n"
-                    "- Very dark, blurred or overexposed photos will be refused by the quality check.")
+        st.markdown(PHOTO_TIPS)
     st.stop()
 
 # check every file before calling the API
@@ -351,7 +397,7 @@ choice = st.session_state.get("heatmap_choice", next(iter(HEATMAPS)))
 target = HEATMAPS[choice]
 results = {}
 try:
-    with st.spinner(f"Analysing {len(photos)} photo{'s' if len(photos) > 1 else ''}..."):
+    with st.spinner(f"Looking at {len(photos)} photo{'s' if len(photos) > 1 else ''}..."):
         bar = st.progress(0.0) if len(photos) > 1 else None
         for i, (name, data, _) in enumerate(photos):
             results[name] = call_api(data, target)
@@ -360,10 +406,12 @@ try:
         if bar:
             bar.empty()
 except ApiDown:
-    st.error(f"The RetinoGrade API is not running at {API_URL}. Start it in a second terminal, from the project "
-             f"folder: `{START_API}`")
+    if DEPLOYED:
+        st.error("The analysis service is starting up or briefly unavailable. Please try again in a minute.")
+    else:
+        st.error(f"The RetinoGrade API is not running at {API_URL}. Start it in a second terminal, from the project "
+                 f"folder: `{START_API}`")
     st.stop()
-
 
 # this session's results, newest first (kept in memory only, for this browser tab)
 history = st.session_state.setdefault("history", {})
@@ -375,9 +423,9 @@ for n, d, _ in photos:
         history[key] = (n, res["dr"]["predicted_class"] if res["dr"] else None)
 with st.sidebar:
     st.divider()
-    st.markdown("**This session**")
+    st.markdown("**Photos checked in this session**")
     for n, gr in list(history.values())[::-1][:8]:
-        label = f"{gr} · {R.CLASS_NAMES[gr]}" if gr is not None else "retake photo"
+        label = f"{gr} · {R.CLASS_NAMES[gr]}" if gr is not None else "new photo needed"
         colour = GRADE_COLORS[gr] if gr is not None else "#9AA5A4"
         st.markdown(f"<div class='rg-side-row'><span class='rg-dot' style='background:{colour}'></span>"
                     f"{html.escape(n)} → {label}</div>", unsafe_allow_html=True)
@@ -387,17 +435,16 @@ def summary_row(name: str) -> dict:
     res, err = results[name]
     if err:
         return {"Photo": name, "Quality": "–", "Grade": "Not analysed", "Confidence": "–",
-                "Referable": "–", "Sight-threatening": "–", "Review": "–"}
+                "Next step": "Try again", "Check by a person": "–"}
     q, dr = res["quality"], res["dr"]
     if dr is None:
-        return {"Photo": name, "Quality": q["class"] if q else "–", "Grade": "Retake photo", "Confidence": "–",
-                "Referable": "–", "Sight-threatening": "–", "Review": "–"}
+        return {"Photo": name, "Quality": q["class"] if q else "–", "Grade": "–", "Confidence": "–",
+                "Next step": "Take a new photo", "Check by a person": "–"}
     return {"Photo": name, "Quality": q["class"] if q else "not checked",
             "Grade": f"{dr['predicted_class']} · {dr['predicted_grade']}",
             "Confidence": percent(dr["confidence_calibrated"] / 100),
-            "Referable": "YES" if dr["referable"] else "no",
-            "Sight-threatening": "YES" if dr["sight_threatening"] else "no",
-            "Review": "needed" if res["review"]["needs_review"] else "–"}
+            "Next step": advice(dr)["headline"],
+            "Check by a person": "needed" if res["review"]["needs_review"] else "–"}
 
 
 names = [p[0] for p in photos]
@@ -406,11 +453,16 @@ if len(photos) > 1:
     st.subheader(f"Screening list · {len(photos)} photos")
     table = pd.DataFrame([summary_row(n) for n in names])
     st.dataframe(table, hide_index=True, use_container_width=True)
+    urgent = sum(1 for n in names if results[n][0] and results[n][0]["dr"] and results[n][0]["dr"]["sight_threatening"])
+    refer = sum(1 for n in names if results[n][0] and results[n][0]["dr"] and results[n][0]["dr"]["referable"])
+    redo = int((table["Next step"].isin(["Take a new photo", "Try again"])).sum() + (table["Check by a person"] == "needed").sum())
     c1, c2, c3 = st.columns(3)
-    c1.metric("Referable", int((table["Referable"] == "YES").sum()))
-    c2.metric("Sight-threatening", int((table["Sight-threatening"] == "YES").sum()))
-    c3.metric("Need a new photo or review", int(table["Grade"].isin(["Retake photo", "Not analysed"]).sum()
-                                                 + (table["Review"] == "needed").sum()))
+    c1.metric("Urgent referral", urgent)
+    c2.metric("Referral (all)", refer)
+    c3.metric("New photo or a person's check", redo)
+    if urgent:
+        st.error(f"{urgent} photo{'s' if urgent > 1 else ''} in this list show{'' if urgent > 1 else 's'} possible "
+                 "sight-threatening disease. Please deal with those first.")
     selected = st.selectbox("Show the details of", names)
     st.divider()
 
@@ -421,26 +473,28 @@ if error:
     st.stop()
 
 quality, dr = result["quality"], result["dr"]
-left, right = st.columns([5, 6], gap="large")
-with left:
+result_col, photo_col = st.columns([6, 5], gap="large")   # on phones the result comes first
+with photo_col:
     st.image(shrink(img), caption=f"{name} · {img.shape[1]}×{img.shape[0]} px", use_container_width=True)
 
-with right:
+with result_col:
     if quality is None:
-        st.warning("The quality model is not available. Image quality was NOT checked.")
+        st.warning("The quality model is not available, so image quality was NOT checked. Treat this result with "
+                   "extra care.")
     elif quality["action"] == "retake":
-        st.error(f"❌ {quality['message']}")
-        st.markdown("No grade is shown for a photo that cannot be judged reliably. Please take a new photo: "
-                    "well lit, in focus, with the whole retina visible.")
+        st.error(f"{quality['message']} No grade is given for a photo that cannot be judged reliably: a number here "
+                 "could be badly wrong.")
+        st.markdown("**How to get a better photo**\n\n" + PHOTO_TIPS)
         if quality["probabilities"]:
             st.caption("Quality check: " + " · ".join(f"{n} {v / 100:.0%}" for n, v in quality["probabilities"].items()))
         st.divider()
-        st.markdown(f"⚕️ **{R.DISCLAIMER}**")
+        st.markdown(f"**{R.DISCLAIMER}**")
         st.stop()
     elif quality["action"] == "warn":
-        st.warning(f"⚠️ {quality['message']}")
+        st.warning(f"{quality['message']} The photo can be graded, but it is not ideal, so the result is less reliable. "
+                   "If you can, take a new photo as well.")
     else:
-        st.success(f"✅ {quality['message']}")
+        st.success(quality["message"])
 
     g = dr["predicted_class"]
     st.markdown(f"<div class='rg-grade' style='--c:{GRADE_COLORS[g]}'><div class='lbl'>Predicted grade</div>"
@@ -450,20 +504,35 @@ with right:
     t = dr["thresholds"]
     m1, m2, m3 = st.columns(3)
     m1.metric("Calibrated confidence", percent(dr["confidence_calibrated"] / 100),
-              help="Temperature-scaled probability of the predicted grade (see docs/components/calibration_review.md).")
+              help="How sure the model is about this grade, adjusted so that it matches how often it is right "
+                   "(see docs/components/calibration_review.md).")
     m2.metric("Referable DR (grade ≥ 2)", "YES" if dr["referable"] else "no",
               help=f"P(grade ≥ 2) = {dr['p_referable'] / 100:.2f}, threshold {t['referable'] / 100:.2f}")
     m3.metric("Sight-threatening DR (grade ≥ 3)", "YES" if dr["sight_threatening"] else "no",
               help=f"P(grade ≥ 3) = {dr['p_sight_threatening'] / 100:.3f}, threshold {t['sight_threatening'] / 100:.3f}")
 
-    title, text, colour, bg = triage(dr)
-    st.markdown(f"<div class='rg-triage' style='--c:{colour};--bg:{bg}'><b>{title}</b><div>{text} "
-                f"A qualified professional must confirm it.</div></div>", unsafe_allow_html=True)
+    a = advice(dr)
+    show = {"urgent": st.error, "refer": st.warning, "watch": st.info, "routine": st.success}[a["level"]]
+    show(f"**{a['headline']}.** {a['summary']}")
+    if a["level"] == "urgent":
+        st.error("**Warning signs.** If the person notices sudden loss of vision, a shower of new floaters, flashes "
+                 "of light or a dark curtain over their vision, they need emergency eye care the same day.")
+    if a["mismatch"]:
+        st.info(a["mismatch"])
     rev = result["review"]
     if rev and rev["needs_review"]:
-        st.error("👤 **Needs human review**\n\n" + "\n".join(f"- {r}" for r in rev["reasons"]))
+        st.warning("**Needs human review.** The model is not sure enough to be relied on by itself:\n\n"
+                   + "\n".join(f"- {r}" for r in rev["reasons"])
+                   + "\n\nUntil a trained grader has looked at the photo, treat this result as uncertain.")
 
-tab_map, tab_prob, tab_report = st.tabs(["🔥 Heatmap", "📊 Probabilities", "📄 Report"])
+with photo_col:
+    st.markdown("#### What to do next")
+    with st.container(border=True):
+        st.markdown("\n".join(f"- {s}" for s in a["steps"]))
+        st.caption("General guidance based on common diabetic eye screening guidelines. The eye-care team decides "
+                   "the actual follow-up for each person.")
+
+tab_map, tab_prob, tab_report = st.tabs(["Where the model looked", "How sure the model is", "Report"])
 
 with tab_map:
     c1, c2 = st.columns([3, 2])
@@ -475,21 +544,21 @@ with tab_map:
     cam = result["gradcam"]
     prepared = image_from_data_url(cam["prepared_image"])
     h1, h2 = st.columns(2)
-    h1.image(prepared, caption="Prepared image the model sees (cropped, 384×384, contrast-enhanced)",
+    h1.image(prepared, caption="The photo as the model sees it (cropped, 384×384, contrast-enhanced)",
              use_container_width=True)
     h2.image(blend(prepared, image_from_data_url(cam["image"]), strength / 100),
              caption=f"Heatmap: {choice.lower()}", use_container_width=True)
     if cam["empty"]:
-        st.info("No region increased this score, so the heatmap is empty.")
+        st.info("No part of the photo pushed this score up, so the heatmap is empty.")
     st.markdown("<div class='rg-legend'></div><div class='rg-legend-txt'><span>little influence</span>"
                 "<span>strongest influence in this photo</span></div>", unsafe_allow_html=True)
-    st.caption("The heatmap shows regions that increased the chosen score. Colours are scaled separately for each map: red "
-               "is the strongest region of this map, not how serious it is, so red appears even when the answer is "
-               "\"no\". It is coarse (12x12 cells) and does not outline lesions.")
+    st.caption("Warm colours mark the areas that pushed the chosen score up the most. Each map is scaled on its own, so "
+               "red means \"most important in this photo\", not \"serious\", and it appears even when the answer is "
+               "\"no\". The map is made with Grad-CAM; it is coarse (12x12 cells) and does not outline individual lesions.")
 
 with tab_prob:
     st.altair_chart(probability_chart(dr["probabilities"], g), use_container_width=True)
-    st.caption("The bars are the model's raw probabilities. The calibrated confidence above is adjusted, "
+    st.caption("These are the model's raw probabilities for each grade. The calibrated confidence above is adjusted, "
                "so it can differ from the longest bar.")
     st.markdown("**The two referral flags**")
     st.markdown(flag_bar_html("Referable (grade ≥ 2)", dr["p_referable"] / 100, t["referable"] / 100,
@@ -497,17 +566,17 @@ with tab_prob:
                 + flag_bar_html("Sight-threatening (grade ≥ 3)", dr["p_sight_threatening"] / 100,
                                 t["sight_threatening"] / 100, dr["sight_threatening"], "#C62828"),
                 unsafe_allow_html=True)
-    st.caption("A flag is on when its probability reaches the black mark. The thresholds were fixed before testing, "
-               "so the flags can be on although the predicted grade is lower.")
+    st.caption("A flag turns on when its probability reaches the black mark. The marks were fixed before the model "
+               "was tested, and they are set to miss as few sick eyes as possible.")
 
 with tab_report:
     when = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    st.markdown("Download a one-page summary of this photo's result: grade, flags, confidence, review reasons, "
-                "probabilities and heatmap. The uploaded photo itself is not included.")
+    st.markdown("Download a one-page summary of this result: the grade, the flags, the advice, the confidence, any "
+                "reasons for a human check, the probabilities and the heatmap. The uploaded photo itself is not included.")
     stem = os.path.splitext(os.path.basename(name))[0] or "photo"
-    st.download_button("⬇️ Download report (HTML)", report_html(name, result, when),
+    st.download_button("Download report (HTML)", report_html(name, result, when),
                        file_name=f"retinograde_{stem}.html", mime="text/html", type="primary")
-    st.caption("Open the file in any browser; use the browser's Print → Save as PDF to keep a PDF copy.")
+    st.caption("Open the file in any browser. To keep a PDF, use the browser's Print and choose Save as PDF.")
 
 st.divider()
-st.markdown(f"⚕️ **{R.DISCLAIMER}**")
+st.markdown(f"**{R.DISCLAIMER}**")
