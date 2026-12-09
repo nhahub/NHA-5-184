@@ -6,17 +6,16 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(__file__))
-from evaluation import quality_metrics as QM  # noqa: E402
-from quality import quality as Q  # noqa: E402
+import quality_metrics as QM  # noqa: E402
+import quality as Q  # noqa: E402
 from test_inference_v2 import fundus  # noqa: E402
 
 
 def test_prepare_quality_shape_and_crop():
     x = Q.prepare_quality(fundus(h=900, w=1300))
     assert x.shape == (224, 224, 3) and x.dtype == np.uint8
-    # the black border around the round retina is cropped: content touches the frame on at least two sides
+    # black border cropped: the eye touches 2+ sides
     g = x.max(2)
     assert (g[:, 0] > 20).any() or (g[0] > 20).any()
 
@@ -61,7 +60,6 @@ def test_metrics_and_tradeoff():
 
 
 def test_augment_keeps_brightness_statistics():
-    sys.path.insert(0, os.path.join(ROOT, "src", "training"))
     import train_quality as TQ
     rng = np.random.default_rng(0)
     x = rng.integers(0, 255, (8, 32, 32, 3), dtype=np.uint8)
@@ -71,7 +69,7 @@ def test_augment_keeps_brightness_statistics():
 
 
 def test_default_model_paths_are_configurable(monkeypatch, tmp_path):
-    import quality.quality as q2
+    import quality as q2
     with pytest.raises(FileNotFoundError, match="RG_QUALITY_MODEL"):
         q2.QualityGate(str(tmp_path / "missing.keras"))
 

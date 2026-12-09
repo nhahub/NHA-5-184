@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(__file__))
 import retinograde_inference as R  # noqa: E402
 from test_inference_v2 import V1_KEYS, fundus  # noqa: E402

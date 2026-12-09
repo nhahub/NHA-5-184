@@ -2,7 +2,7 @@
 
 **In short:** a small model looks at the photo *before* it is graded and says **Good** (grade it), **Usable** (grade it, warn, ask for a human review) or **Reject** (ask for a new photo, show no grade). On 1,199 photos of patients it never saw it is **94.3% accurate** (macro-F1 0.906), it stops 89% of the Reject photos, and it refuses only 1.2% of the gradable ones. It matters: on Reject photos the grading model makes **4× as many far errors**.
 
-Code: [`src/quality/quality.py`](../../src/quality/quality.py) (the gate), [`src/pipeline.py`](../../src/pipeline.py) (gate + grading), [`src/training/train_quality.py`](../../src/training/train_quality.py) (training).
+Code: [`Quality_Gate/quality.py`](../../Quality_Gate/quality.py) (the gate), [`Backend_API/pipeline.py`](../../Backend_API/pipeline.py) (gate + grading), [`Quality_Gate/train_quality.py`](../../Quality_Gate/train_quality.py) (training).
 
 ## How to run
 ```python

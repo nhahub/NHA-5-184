@@ -1,18 +1,18 @@
 # Component: inference (model v2)
 
-**In short:** [`src/retinograde_inference.py`](../../src/retinograde_inference.py) turns one fundus photo into a grade (0–4), probabilities and two referral flags. It is the only place where a photo is prepared for the model, so the app, Grad-CAM and the tests all see exactly the same pixels the model was trained on.
+**In short:** [`DR_Classification/retinograde_inference.py`](../../DR_Classification/retinograde_inference.py) turns one fundus photo into a grade (0–4), probabilities and two referral flags. It is the only place where a photo is prepared for the model, so the app, Grad-CAM and the tests all see exactly the same pixels the model was trained on.
 
 ## How to run
 ```bash
 # weights: argument, else the environment variable RG_MODEL, else models/B_full_s42_384_mix_model.keras
-python src/retinograde_inference.py eye.png --model models/B_full_s42_384_mix_model.keras
+python DR_Classification/retinograde_inference.py eye.png --model models/B_full_s42_384_mix_model.keras
 ```
 ```python
 from retinograde_inference import RetinoGrade
 rg = RetinoGrade()                       # needs TensorFlow 2.21 (requirements.txt)
 r = rg.predict("eye.png")                # path | bytes | uploaded file | RGB uint8 array
 ```
-v1 (old cascade, 224px) is for comparison only: `RetinoGrade(version="v1", stage1_path=..., stage2_path=...)`.
+Only model v2 is loaded. (The old v1 cascade was removed from this file on 2026-12-01; it is described in `archive/`.)
 
 ## What it returns
 All keys of v1 are kept. v2 is one 5-class model without stages, so the v1 keys are *derived*:

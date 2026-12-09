@@ -4,11 +4,8 @@ import os
 import sys
 
 import numpy as np
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "training"))
 from evaluation import report as R  # noqa: E402
-import train as T  # noqa: E402
+import train_harness as T  # noqa: E402     (fake runs of all candidates A/B/C)
 
 
 def _fake_outputs(cand, rng, y):

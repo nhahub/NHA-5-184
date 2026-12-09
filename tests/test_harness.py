@@ -1,13 +1,10 @@
-"""Local tests for the TF-free parts of the training harness / data module (synthetic data)."""
+"""Local tests for the TF-free parts of the training script / data module (synthetic data)."""
 import os
 import sys
 
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "training"))
 from data import aptos_v2 as D  # noqa: E402
 import train as T  # noqa: E402
 
@@ -20,23 +17,17 @@ def test_balanced_weights_equalize_class_mass():
     np.testing.assert_allclose(T.balanced_sample_weights(y, 0.0, 3), 1.0)
 
 
-def test_summarize_predictions_all_candidates():
+def test_summarize_predictions():
     y = np.array([0, 2, 4])
-    a = T.summarize_predictions("A", y, {"p1": np.array([0.1, 0.8, 0.9]),
-                                         "p2": np.array([[.7, .1, .1, .1], [.1, .7, .1, .1], [.1, .1, .1, .7]])})
-    np.testing.assert_array_equal(a["pred"], [0, 2, 4])
-    np.testing.assert_allclose(a["probs5"].sum(1), 1)
-    b = T.summarize_predictions("B", y, {"probs5": np.eye(5)[[0, 2, 4]]})
+    b = T.summarize_predictions(y, np.eye(5)[[0, 2, 4]])
     np.testing.assert_array_equal(b["pred"], [0, 2, 4])
-    c = T.summarize_predictions("C", y, {"score": np.array([0.2, 2.1, 3.7])})
-    np.testing.assert_array_equal(c["pred"], [0, 2, 4])
-    with pytest.raises(ValueError):
-        T.summarize_predictions("Z", y, {})
+    np.testing.assert_allclose(b["score_ref"], [0, 1, 1])
+    np.testing.assert_allclose(b["score_dr"], [0, 1, 1])
 
 
 def test_run_id_and_quick_subset():
-    cfg = {**T.DEFAULTS, "candidate": "C", "seed": 7, "quick_test": True}
-    assert T.run_id(cfg, 3) == "C_f3_s7_224_qt"
+    cfg = {**T.DEFAULTS, "seed": 7, "quick_test": True}
+    assert T.run_id(cfg, 3) == "B_f3_s7_384_mix_qt"
     s = T.quick_subset(np.arange(1000), 64, 0)
     assert len(s) == 64 and len(set(s)) == 64 and np.all(np.diff(s) > 0)
 
@@ -111,8 +102,7 @@ def test_predict_memmap_fixed_batch_shape(tmp_path):
 
 
 def test_predict_run_id_matches_training_names():
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "training"))
-    import predict as P
+    import predict as P                            # the TTA prediction script (experiments/)
     assert P.model_run_id("B", 3, 7, 224) == "B_f3_s7_224"
     with pytest.raises(AssertionError):            # test split refuses to run before the freeze
         P.main({"split": "test", "i_confirm_frozen": False})
@@ -125,7 +115,6 @@ def test_fraction_subset_nested_and_stratified():
     assert set(s25) <= set(s50)                                   # nested
     np.testing.assert_array_equal(np.bincount(y[s25], minlength=5), [125, 25, 62, 12, 25])   # stratified
     assert len(T.fraction_subset(idx, y, 1.0, 7)) == 1000
-    assert T.run_id({**T.DEFAULTS, "candidate": "B", "train_fraction": 0.5}, 1) == "B_f1_s42_224_p50"
 
 
 def test_stacked_arrays_reads_across_sources(tmp_path):
@@ -136,7 +125,7 @@ def test_stacked_arrays_reads_across_sources(tmp_path):
     assert S.shape == (7, 2, 2, 3) and len(S) == 7
     np.testing.assert_array_equal(S[np.array([0, 2, 3, 6])][:, 0, 0, 0], [0, 2, 10, 13])
     assert S[4][0, 0, 0] == 11
-    # predict_memmap works on it unchanged (unsorted request order is restored)
+    # predict_memmap keeps the request order
     out = D.predict_memmap(_FakeModel(), S, np.array([6, 0, 4, 2]), batch_size=3)
     np.testing.assert_array_equal(out.ravel(), [13, 0, 11, 2])
 
@@ -146,8 +135,7 @@ def test_mix_run_id():
 
 
 def test_gradcam_overlay_and_spearman_without_tf():
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-    from explain import gradcam as G
+    import gradcam as G
     img = np.zeros((32, 32, 3), np.float32); img[8:24, 8:24] = 120
     heat = np.zeros((32, 32), np.float32); heat[10:14, 10:14] = 1.0
     out = G.overlay(img, heat)
@@ -159,7 +147,9 @@ def test_gradcam_overlay_and_spearman_without_tf():
 
 
 def test_full_pool_run_id_and_indices():
-    assert T.run_id({**T.DEFAULTS, "candidate": "B", "img_size": 384}, -1) == "B_full_s42_384"
+    assert T.run_id({**T.DEFAULTS, "candidate": "B", "img_size": 384}, -1) == "B_full_s42_384_mix"
+    with pytest.raises(ValueError, match="final recipe"):
+        T.main({"candidate": "C"})                               # other designs live in experiments/
     m = _meta([("a", 0, 1, "train", 0), ("b", 1, 2, "train", 3), ("c", 2, 3, "test", -1)])
     tr, va = D.fold_indices(m, -1)
     assert list(tr) == [0, 1] and len(va) == 0                 # all training rows, never the test row

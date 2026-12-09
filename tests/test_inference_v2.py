@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
-sys.path.insert(0, os.path.join(ROOT, "src"))
 import retinograde_inference as R  # noqa: E402
 from data import aptos_v2 as D  # noqa: E402
 
@@ -18,8 +17,14 @@ V1_KEYS = {"model_version", "grade", "grade_name", "stage1_dr_probability", "sta
 
 
 def read(*parts):
+    """Text of a file; for a notebook, the code of all its code cells."""
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
-        return f.read()
+        text = f.read()
+    if parts[-1].endswith(".ipynb"):
+        import json
+        cells = json.loads(text)["cells"]
+        text = "\n".join("".join(c["source"]) for c in cells if c["cell_type"] == "code")
+    return text
 
 
 def fundus(h=700, w=900, seed=0, white_frame=False):
@@ -39,7 +44,7 @@ def fundus(h=700, w=900, seed=0, white_frame=False):
     return img
 
 
-# ------------------------------------------------------------------ configuration
+# --- configuration ---
 def test_constants_match_the_frozen_config():
     cfg = json.loads(read("docs", "frozen_config.json"))
     assert R.REFERABLE_THRESHOLD == cfg["thresholds"]["referable"]
@@ -55,12 +60,12 @@ def test_image_size_is_one_setting():
     assert out.shape == (R.IMG_SIZE, R.IMG_SIZE, 3) and out.dtype == np.float32
     assert R.preprocess_image(img).shape == out.shape
     assert R.transform_mask(np.zeros(img.shape[:2], np.uint8), geom).shape == (R.IMG_SIZE, R.IMG_SIZE)
-    code = re.sub(r'""".*?"""', "", read("src", "retinograde_inference.py"), flags=re.S)
+    code = re.sub(r'""".*?"""', "", read("DR_Classification", "retinograde_inference.py"), flags=re.S)
     lines = [l.split("#")[0] for l in code.split("\n") if not l.startswith(("DEFAULT_MODEL_PATH =", "MODEL_NAME ="))]
     assert len(re.findall(r"\b384\b", "\n".join(lines))) == 1
 
 
-# ------------------------------------------------------------------ preprocessing parity with training
+# --- preprocessing parity with training ---
 class _Capture:
     def predict_on_batch(self, x):
         self.x = np.array(x)
@@ -72,7 +77,7 @@ class _Capture:
 def test_inference_input_is_bit_exact_with_training(tmp_path, kw):
     path = str(tmp_path / "eye.png")
     cv2.imwrite(path, cv2.cvtColor(fundus(**kw), cv2.COLOR_RGB2BGR))
-    # training: rg_data_v2 / rg_eyepacs_data store this uint8 array, aptos_v2 feeds it to the model as float32
+    # what training stored (uint8) and fed to the model
     stored = np.round(R.preprocess_rgb(R.load_rgb(path), 384) * 255).astype(np.uint8)
     np.save(tmp_path / "x.npy", stored[None])
     cap = _Capture()
@@ -87,7 +92,7 @@ def test_inference_input_is_bit_exact_with_training(tmp_path, kw):
         np.testing.assert_array_equal(R.to_model_input(R.preprocess_rgb(R.load_rgb(src))), model_input)
 
 
-@pytest.mark.parametrize("kernel", ["rg_data_v2.py", "rg_eyepacs_data.py"])
+@pytest.mark.parametrize("kernel", ["rg_data_v2.ipynb", "rg_eyepacs_data.ipynb"])
 def test_training_kernels_still_use_the_same_expression(kernel):
     assert "np.round(preprocess_rgb(load_rgb(path), IMG) * 255).astype(np.uint8)" in read("kaggle", "kernels", kernel)
 
@@ -103,7 +108,7 @@ def test_transform_mask_stays_aligned_with_the_image():
     assert bright[m].mean() > bright[~m & (bright > 0.1)].mean() + 0.2     # the mask sits on the bright disc
 
 
-# ------------------------------------------------------------------ output contract
+# --- output contract ---
 def test_every_v1_key_is_kept_and_legacy_keys_are_derived():
     r = R.v2_result(np.array([0.10, 0.20, 0.40, 0.20, 0.10]))
     assert V1_KEYS <= set(r) and r["model_version"] == "v2"
@@ -134,22 +139,17 @@ def test_degenerate_probabilities():
         R.v2_result([0.5, 0.5])
 
 
-def test_v1_decision_is_unchanged():
-    r = R.v1_result(0.8, np.array([0.1, 0.6, 0.2, 0.1]))
-    assert set(r) == V1_KEYS and r["grade"] == 2 and r["referable"] and not r["sight_threatening"] and r["threshold"] == 0.3
-    assert R.v1_result(0.29, np.array([0, 0, 0, 1.0]))["grade"] == 0
-
-
 def test_five_grades_only():
     assert len(R.CLASS_NAMES) == 5
-    for root, _, files in os.walk(os.path.join(ROOT, "src")):
-        for f in files:
-            if f.endswith(".py"):
-                with open(os.path.join(root, f), encoding="utf-8") as fh:
-                    assert "screening_level" not in fh.read(), f
+    for part in ("DR_Classification", "Quality_Gate", "Explainability", "Backend_API", "Streamlit_App"):
+        for root, _, files in os.walk(os.path.join(ROOT, part)):
+            for f in files:
+                if f.endswith(".py"):
+                    with open(os.path.join(root, f), encoding="utf-8") as fh:
+                        assert "screening_level" not in fh.read(), f
 
 
-# ------------------------------------------------------------------ loading options
+# --- loading options ---
 def test_model_path_resolution(tmp_path, monkeypatch):
     f = tmp_path / "m.keras"
     f.write_bytes(b"x")
@@ -159,15 +159,9 @@ def test_model_path_resolution(tmp_path, monkeypatch):
         R.resolve_model_path(str(tmp_path / "missing.keras"))
 
 
-def test_v1_must_be_asked_for_explicitly():
+def test_only_v2_models_are_loaded():
     with pytest.raises(TypeError):
-        R.RetinoGrade("stage1.keras", "stage2.keras")                      # old positional call is refused
-    with pytest.raises(ValueError, match="version='v1'"):
-        R.RetinoGrade(stage1_path="a", stage2_path="b")
-    with pytest.raises(ValueError, match="needs stage1_path"):
-        R.RetinoGrade(version="v1")
-    with pytest.raises(ValueError, match="Unknown version"):
-        R.RetinoGrade(version="v3")
+        R.RetinoGrade("stage1.keras", "stage2.keras")                      # the old two-model call is refused
 
 
 @pytest.mark.parametrize("bad", [b"not an image", np.zeros((10, 10)), np.zeros((10, 10, 3), np.float32)])
