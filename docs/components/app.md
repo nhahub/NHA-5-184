@@ -1,6 +1,6 @@
 # Component: Streamlit demo app
 
-**In short:** a one-page demo. Upload a fundus photo; the page sends it to the RetinoGrade API (`Backend_API/API.py`, see [api.md](api.md)), which checks its quality, then shows the DR grade (0–4), the class probabilities, a calibrated confidence, whether a human should look at it, the referable and sight-threatening flags, and a Grad-CAM heatmap. It is a **research prototype for decision support, not a medical device**; the disclaimer is shown on the page and with every result.
+**In short:** a one-page demo. Upload one or more fundus photos; the page sends it to the RetinoGrade API (`Backend_API/API.py`, see [api.md](api.md)), which checks its quality, then shows the DR grade (0–4), the class probabilities, a calibrated confidence, whether a human should look at it, the referable and sight-threatening flags, and a Grad-CAM heatmap. It is a **research prototype for decision support, not a medical device**; the disclaimer is shown on the page and with every result.
 
 ## How to run (from a fresh clone)
 Python 3.11–3.13, CPU only.
@@ -19,14 +19,22 @@ streamlit run Streamlit_App/streamlit_app.py                    # terminal 2: th
 Start it **from the project folder**: the server then listens on **localhost only** (`.streamlit/config.toml`), so other devices cannot reach it. Started from elsewhere, the page refuses to work unless `--server.address localhost` (or, for a deliberate deployment, `RG_ALLOW_NETWORK=1`) is given. It is not published anywhere, and it sends no usage statistics. Open http://localhost:8501. If the API is not running, the page says so and shows the command that starts it. If the quality model is missing the result says clearly that image quality was *not* checked; if the grading model is missing the API does not start and names the missing file. `RG_API_URL` points the page to an API elsewhere (default http://127.0.0.1:8000).
 
 ## What the page shows
-1. **Upload**: PNG or JPG up to 25 MB. Corrupt files, non-images, empty files, files under 64 pixels, over 25 MB or over 60 megapixels give a message instead of a crash.
-2. **Quality**: Good (continue), Usable (continue with a warning and a review notice) or Reject (a new photo is requested and *no grade is shown*).
-3. **Result**: grade 0–4 with its name, class probabilities, calibrated confidence, the flags "Referable DR" (grade ≥ 2) and "Sight-threatening DR" (grade ≥ 3), and the *needs human review* notice with its reasons.
-4. **Heatmap**: Grad-CAM for the predicted grade or the referral decision (a toggle). It is coarse and does not outline lesions.
+1. **Upload**: one or several PNG or JPG photos, up to 25 MB each. Corrupt files, non-images, empty files, files under 64 pixels, over 25 MB or over 60 megapixels give a message naming the file instead of a crash; the other photos are still analysed.
+2. **Screening list** (only with several photos): one row per photo with quality, grade, confidence, the two flags and the review notice, counts of referable and sight-threatening photos, and a selector to open any photo in detail.
+3. **Quality**: Good (continue), Usable (continue with a warning and a review notice) or Reject (a new photo is requested and *no grade is shown*).
+4. **Result**: the grade 0–4 with its name and a one-line description, a 0–4 scale with the grade highlighted, the calibrated confidence, the flags "Referable DR" (grade ≥ 2) and "Sight-threatening DR" (grade ≥ 3), what the flags mean for screening (urgent referral / referral / no referral flag, always "a qualified professional must confirm it"), and the *needs human review* notice with its reasons.
+5. **Tabs**:
+   - **Heatmap**: Grad-CAM for the referral decision (default) or the predicted grade, a *strength* slider that fades the heatmap to show the retina underneath, and a colour legend. It is coarse and does not outline lesions.
+   - **Probabilities**: the five grade probabilities (the predicted grade in its colour) and a bar for each flag with its threshold marked.
+   - **Report**: downloads a one-page HTML report (grade, flags, confidence, review reasons, probabilities, heatmap and the disclaimer). The uploaded photo itself is not put in the report.
+6. **Sidebar**: whether the API is reachable, the five grades with their colours, the disclaimer, and the photos analysed in this browser tab (kept in memory only).
+
+The page uses the same teal colours as the technical report (`.streamlit/config.toml`, light theme).
 
 The technical JSON is not shown on the page; the API returns it (`POST /predict`, see [api.md](api.md)).
 
 ## Evidence
+- **2026-12-10, redesigned page**: `tests/test_app.py` (20 tests, all passing with the real models) adds the report download, the report's content (file names and reasons are escaped), and a several-photo upload (screening list, a broken file explained, switching the detail view). In a headless Edge browser with the real API, 4 EyePACS dev photos gave the expected grade, confidence, flags, review notice and retake message (as in `test_photos/EXPECTED_RESULTS.txt`). Full test suite: 118 passed.
 - **2026-12-01, page connected to the API** (teammate's API-backed version from `omar-khaled67/DR-project-1.2`, completed): `tests/test_app.py` now sends the page's calls to the real API in the test process (17 tests), plus "API not running" and "review notice shown". With the 9 EyePACS dev photos the page shows exactly the expected quality message, grade, calibrated confidence, flags and review notice (9 of 9), both heatmaps work, and the API and the page run together on localhost only.
 - Headless tests of the page with the real models, `tests/test_app.py` (15 tests at the time, TensorFlow environment): waiting message, a photo produces grade/flags/confidence/disclaimer, the heatmap toggle, bad/empty/tiny/oversized files explained, a photo rejected by the real gate shows no grade, the probability chart's order and axis, no internal details on the page, and the network guard.
 - Real-browser check (Edge, 2026-11-22, real upload button and real models): 9 of 9 EyePACS dev photos gave the expected quality message, grade, confidence, flags and review notice, and 10 of 10 problem files (text renamed to png, empty, tiny, huge, half a file, black, blurred, dark, Arabic file name, a landscape) gave the right message or grade with no crash.

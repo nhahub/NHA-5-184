@@ -118,7 +118,7 @@ def test_rejected_photo_shows_no_grade():
     assert not at.exception
     assert any("too low to grade" in e.value for e in at.error)
     import re
-    assert not at.metric and re.search(r"Grade \d -", text(at)) is None    # the sidebar only lists the grade names
+    assert not at.metric and re.search(r"Grade \d [-–]", text(at)) is None    # the sidebar only lists the grade names
 
 
 def test_page_shows_no_technical_json_and_no_internal_status():
@@ -133,7 +133,7 @@ def test_probability_bars_are_in_clinical_order_on_a_fixed_axis():
     at = run(png(fundus(h=1200, w=1600)))
     specs = [json.loads(e.proto.spec) for e in at.main if getattr(e, "type", "") == "arrow_vega_lite_chart"]
     assert len(specs) == 1
-    enc = specs[0]["encoding"]
+    enc = specs[0]["layer"][0]["encoding"]                        # layer 0: the bars (layer 1: their labels)
     assert enc["y"]["sort"] is None and enc["x"]["scale"]["domain"] == [0, 1]
 
 
@@ -182,3 +182,40 @@ def test_page_refuses_to_run_open_to_the_network(monkeypatch):
         assert len(run(png(fundus(h=700, w=900, seed=12))).metric) == 3
     finally:
         config.set_option("server.address", old)
+
+
+def test_report_can_be_downloaded_and_has_the_result_and_disclaimer():
+    at = run(png(fundus(h=1200, w=1600)))
+    buttons = at.get("download_button")
+    assert not at.exception and len(buttons) == 1
+    assert "Download report" in buttons[0].proto.label
+
+
+def test_report_html_contains_grade_flags_and_disclaimer():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rg_app_module_for_report", APP)
+    src = open(APP, encoding="utf-8").read()
+    helpers = src.split("# --- the page ---")[0]                 # only the helper functions, not the page itself
+    ns = {"__file__": APP, "__name__": "rg_report_helpers"}
+    exec(compile(helpers, APP, "exec"), ns)
+    dr = {"predicted_class": 2, "predicted_grade": "Moderate", "confidence_calibrated": 71.0,
+          "probabilities": {n: 20.0 for n in R.CLASS_NAMES}, "referable": True, "sight_threatening": False,
+          "p_referable": 60.0, "p_sight_threatening": 2.0, "thresholds": {"referable": 32.7, "sight_threatening": 2.8}}
+    result = {"model_name": R.MODEL_NAME, "quality": None, "dr": dr, "gradcam": None,
+              "review": {"needs_review": True, "reasons": ["<script>x</script> borderline"]}}
+    page = ns["report_html"]("eye <1>.png", result, "2026-12-10 10:00")
+    assert "Grade 2 – Moderate" in page and "Referral suggested" in page and R.DISCLAIMER in page
+    assert "<script>x</script>" not in page and "eye &lt;1&gt;.png" in page      # names and reasons are escaped
+    assert spec is not None
+
+
+def test_several_photos_give_a_screening_list_and_one_detail_view():
+    photos = [("a.png", png(fundus(h=900, w=1200, seed=21))), ("b.png", png(fundus(h=900, w=1200, seed=22))),
+              ("broken.png", b"not an image")]
+    at = run(photos)
+    assert not at.exception
+    assert any("broken.png" in e.value and "could not be read" in e.value for e in at.error)
+    assert len(at.dataframe) == 1 and len(at.dataframe[0].value) == 2      # the two readable photos
+    assert at.selectbox[0].options == ["a.png", "b.png"]
+    at.selectbox[0].set_value("b.png").run()
+    assert not at.exception and "b.png" in str(at.get("imgs")[0].proto)
