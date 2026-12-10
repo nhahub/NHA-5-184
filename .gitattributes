@@ -1,0 +1,4 @@
+# files that run inside the Linux container must keep Linux line endings
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
