@@ -10,6 +10,7 @@ Graduation project of the Digital Egypt Pioneers Initiative (DEPI), track AI & D
 
 Try RetinoGrade AI online: RetinoGrade AI
 
+
 The application is deployed on Microsoft Azure Container Apps. You can upload a retinal fundus photo and explore the diabetic retinopathy grading, image-quality assessment, referral flags, and Grad-CAM visual explanations directly in your browser.
 
 Note: This is a research prototype. Do not use its results as a substitute for professional medical evaluation.
