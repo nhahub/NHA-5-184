@@ -1,0 +1,18 @@
+# Whitelist: only the files the running service needs are sent to the Docker build.
+# Datasets, test photos, notebooks, the presentation, secrets and .git never reach the image.
+*
+!requirements-app.txt
+!.streamlit/config.toml
+!Backend_API/API.py
+!Backend_API/pipeline.py
+!Backend_API/review.py
+!DR_Classification/retinograde_inference.py
+!DR_Classification/model_io.py
+!Quality_Gate/quality.py
+!Explainability/gradcam.py
+!Explainability/lesion_overlap.py
+!Streamlit_App/streamlit_app.py
+!Streamlit_App/assets/
+!models/B_full_s42_384_mix_model.keras
+!models/quality_b0_224.keras
+!docker/start.sh

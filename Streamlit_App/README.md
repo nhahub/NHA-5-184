@@ -1,8 +1,9 @@
 # Streamlit App: the web page
 
-**In short:** upload a fundus photo; the page sends it to the API and shows the quality message, the grade,
-the probability chart, the calibrated confidence, the two referral flags, the "needs human review" notice and
-the heatmap. It loads no model itself. It is a research prototype for decision support, not a medical device.
+**In short:** upload one or more fundus photos; the page sends each to the API and shows the quality message, the
+grade, the calibrated confidence, the two referral flags and what they mean, the "needs human review" notice, an
+interactive heatmap, the probabilities and a downloadable report. With several photos it first shows a screening
+list. It loads no model itself. It is a research prototype for decision support, not a medical device.
 
 | File | What it does |
 |---|---|
