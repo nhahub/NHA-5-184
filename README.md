@@ -6,7 +6,7 @@ Graduation project of the Digital Egypt Pioneers Initiative (DEPI), track AI & D
 
 ⚠️ Research prototype for screening support. It is not a diagnostic device. Every result must be reviewed by a qualified eye-care professional.
 
- # Live Application
+ ## Live Application
 
 Try RetinoGrade AI online:
 
