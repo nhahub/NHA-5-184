@@ -1,0 +1,17 @@
+services:
+  retinograde:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+
+    container_name: retinograde-app
+
+    ports:
+      - "8501:8501"
+      - "8000:8000"
+
+    environment:
+      - RG_API_URL=http://127.0.0.1:8000
+      - RG_ALLOW_NETWORK=1
+
+    restart: unless-stopped
