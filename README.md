@@ -156,6 +156,13 @@ streamlit run Streamlit_App/streamlit_app.py                          # terminal
 - **Speed:** about 0.8 s per photo, heatmap included, on a laptop CPU.
 - **Local only:** both servers listen on this computer only.
 
+**Or run everything in one Docker container** (needs [Docker Desktop](https://www.docker.com/products/docker-desktop/), nothing else)
+```bash
+docker build -t retinograde-ai .
+docker run --rm -p 127.0.0.1:8501:8501 retinograde-ai                 # then open http://localhost:8501
+```
+The container holds the API, the page and both models, and only the page is reachable from outside. It is ready about 10 seconds after start. See [`docs/deployment.md`](docs/deployment.md) for the settings and how we tested it.
+
 **Training** ran on Kaggle and Colab GPUs, not on a laptop; see [`kaggle/README.md`](kaggle/README.md) and [`Notebooks/colab_final_model.ipynb`](Notebooks/colab_final_model.ipynb). `requirements.txt` pins the training environment (TensorFlow 2.21.0, Keras 3.13.2), which the saved models need.
 
 More detail for each component: [inference](docs/components/inference.md) · [quality gate](docs/components/quality_gate.md) · [Grad-CAM](docs/components/gradcam.md) · [calibration and review](docs/components/calibration_review.md) · [API](docs/components/api.md) · [app](docs/components/app.md)
@@ -177,6 +184,7 @@ Explainability/        Grad-CAM and its check against IDRiD lesion masks
 Backend_API/           FastAPI server: quality gate + grading + heatmap for one photo
 Streamlit_App/         the web page that shows the API's answer
 models/                the two model files the app needs
+Dockerfile, docker/    one container with the API, the page and the models (docs/deployment.md)
 Notebooks/             training and test notebooks with charts, the team's exploration, the Colab run
 experiments/           the analyses behind docs/experiments.md
 kaggle/                the Kaggle GPU/CPU jobs (data build, training, final test)
@@ -213,7 +221,7 @@ We have finished everything we planned for the course except the cloud and MLOps
 | M1 Data collection, preprocessing, exploration | ✅ Done. Four datasets cleaned, audited and split, with one shared preprocessing step |
 | M2 Grading model and quality gate, with evaluation | ✅ Done. Model v2 was frozen and tested once; the quality gate is trained and checked |
 | M3 Grad-CAM with IDRiD validation, EyePACS generalisation | ✅ Done. Heatmaps were checked against expert lesion masks, and the model was tested on patients from other countries |
-| M3 Deployment on Microsoft Azure | ⏳ Not started. This is the first item in our future work |
+| M3 Deployment on Microsoft Azure | 🔄 In progress. The app now runs as one [Docker container](docs/deployment.md), tested on a laptop with the same answers. Putting it on Azure is the next step |
 | M4 Web app and API | ✅ Done. It runs on a laptop, and the app gives the same answers we evaluated |
 | M4 MLflow tracking, monitoring | ⏳ Not started. Every run is logged in [`docs/experiments.md`](docs/experiments.md), ready to move to MLflow |
 | M5 Documentation and presentation | ✅ Done. The [technical report](docs/report/RetinoGrade_AI_Technical_Report.pdf) is written and the final presentation is ready |

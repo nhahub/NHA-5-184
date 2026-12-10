@@ -10,6 +10,7 @@
 | [`experiments.md`](experiments.md) | Every run and decision, with data versions and the results tables |
 | [`frozen_config.json`](frozen_config.json) | The final model's settings and thresholds, committed before the test |
 | [`PROGRESS.md`](PROGRESS.md) | Status of each part of the system |
+| [`deployment.md`](deployment.md) | How to run the system as one Docker container, how we tested it, and the plan for Azure |
 | [`components/`](components/) | One page per part: [inference](components/inference.md), [quality gate](components/quality_gate.md), [Grad-CAM](components/gradcam.md), [calibration and review](components/calibration_review.md), [API](components/api.md), [web page](components/app.md) |
 | [`figures/calibration/`](figures/calibration/) | Calibration charts and tables |
 | [`DR_Project_Proposal.pdf`](DR_Project_Proposal.pdf) | The approved project proposal (5 milestones) |
