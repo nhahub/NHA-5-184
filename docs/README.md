@@ -1,5 +1,7 @@
 # Docs
 
+**Live Application:** [RetinoGrade AI](https://retinograde-ai.blueflower-e9591803.francecentral.azurecontainerapps.io/)
+
 **In short:** everything written about the project. Start with the technical report; the other files hold the full detail behind it.
 
 | File | What it is |
